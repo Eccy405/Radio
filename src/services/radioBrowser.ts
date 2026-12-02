@@ -236,10 +236,35 @@ const TAG_SYNONYMS: Record<string, string[]> = {
   rock: ['rock', 'classic rock', 'indie', 'alternative', 'metal'],
   electronica: ['electronic', 'electronica', 'edm', 'house', 'techno', 'dance', 'trance'],
   noticias: ['news', 'noticias', 'talk', 'information', 'radio hablada'],
+  programas: [
+    'talk',
+    'entretenimiento',
+    'entertainment',
+    'entrevistas',
+    'humor',
+    'comedy',
+    'cultura',
+    'debate',
+  ],
+  podcasts: [
+    'podcast',
+    'podcasts',
+    'spoken word',
+    'mystery',
+    'paranormal',
+    'storytelling',
+    'misterio',
+    'tertulia',
+  ],
   lofi: ['lofi', 'lo-fi', 'chill', 'chillout', 'ambient', 'study'],
   pop: ['pop', 'top 40', 'hits', 'latin pop'],
   jazz: ['jazz', 'smooth jazz', 'blues', 'soul'],
   reggaeton: ['reggaeton', 'urbano', 'urban', 'perreo', 'latin'],
+};
+
+const MULTI_API_TAGS: Record<string, readonly string[]> = {
+  programas: ['talk', 'entretenimiento', 'entertainment', 'entrevistas', 'humor', 'cultura'],
+  podcasts: ['podcast', 'podcasts', 'spoken word', 'paranormal'],
 };
 
 export const COUNTRY_REGIONS: Record<SpecificCountryCode, readonly RegionOption[]> = {
@@ -414,20 +439,44 @@ export async function searchStations(
   const { scope, query, region, tag } = filters;
   const trimmedQuery = query.trim();
   const normTag = normalizeText(tag);
+  const multiTags = !trimmedQuery && normTag ? MULTI_API_TAGS[normTag] : undefined;
   const apiTag = normTag ? (TAG_SYNONYMS[normTag]?.[0] ?? normTag) : undefined;
   const countrycode = scope === 'GLOBAL' ? undefined : scope;
   const offsetStr = offset > 0 ? String(offset) : undefined;
 
-  const baseParams = buildSearchParams({
-    countrycode,
-    name: trimmedQuery || undefined,
-    tag: !trimmedQuery && apiTag ? apiTag : undefined,
-    offset: offsetStr,
-  });
+  const requests: Promise<{ data: RawRadioBrowserStation[]; node: string }>[] = [];
 
-  const requests: Promise<{ data: RawRadioBrowserStation[]; node: string }>[] = [
-    fetchFromRadioBrowser<RawRadioBrowserStation[]>('/stations/search', baseParams, signal),
-  ];
+  if (multiTags && multiTags.length > 0) {
+    for (const candidateTag of multiTags) {
+      const multiParams = buildSearchParams({
+        countrycode,
+        tag: candidateTag,
+        offset: offsetStr,
+      });
+      requests.push(
+        fetchFromRadioBrowser<RawRadioBrowserStation[]>('/stations/search', multiParams, signal)
+      );
+    }
+    if (countrycode) {
+      const countryBaseParams = buildSearchParams({
+        countrycode,
+        offset: offsetStr,
+      });
+      requests.push(
+        fetchFromRadioBrowser<RawRadioBrowserStation[]>('/stations/search', countryBaseParams, signal)
+      );
+    }
+  } else {
+    const baseParams = buildSearchParams({
+      countrycode,
+      name: trimmedQuery || undefined,
+      tag: !trimmedQuery && apiTag ? apiTag : undefined,
+      offset: offsetStr,
+    });
+    requests.push(
+      fetchFromRadioBrowser<RawRadioBrowserStation[]>('/stations/search', baseParams, signal)
+    );
+  }
 
   if (region.trim() && scope !== 'GLOBAL') {
     const regionAliases = getRegionAliases(region, scope);

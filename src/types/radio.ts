@@ -44,6 +44,11 @@ export interface RegionOption {
   aliases: readonly string[];
 }
 
+export interface GenreOption {
+  label: string;
+  value: string;
+}
+
 export type SleepTimerMinutes = 0 | 15 | 30 | 60;
 
 export interface StationSearchFilters {

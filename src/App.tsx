@@ -24,7 +24,7 @@ import {
   searchStations,
   STATIONS_PAGE_SIZE,
 } from './services/radioBrowser';
-import type { RadioStation, RegionScope } from './types/radio';
+import type { GenreOption, RadioStation, RegionScope } from './types/radio';
 
 const FAVORITES_KEY = 'black-dragon-fm:favorites';
 const RECENT_KEY = 'black-dragon-fm:recent';
@@ -40,17 +40,19 @@ const COUNTRY_OPTIONS: readonly { code: RegionScope; label: string; short: strin
   { code: 'JP', label: 'Japón', short: 'JP' },
 ];
 
-const GENRE_TAGS = [
+const GENRE_TAGS: readonly GenreOption[] = [
   { label: 'Todos', value: '' },
+  { label: 'Programas / Talk', value: 'programas' },
+  { label: 'Podcasts', value: 'podcasts' },
+  { label: 'Noticias', value: 'noticias' },
   { label: 'Salsa', value: 'salsa' },
   { label: 'Rock', value: 'rock' },
   { label: 'Electrónica', value: 'electronica' },
-  { label: 'Noticias', value: 'noticias' },
   { label: 'Lo-Fi', value: 'lofi' },
   { label: 'Pop', value: 'pop' },
   { label: 'Jazz', value: 'jazz' },
   { label: 'Reggaetón', value: 'reggaeton' },
-] as const;
+];
 
 export function App() {
   const [scope, setScope] = useState<RegionScope>('CO');

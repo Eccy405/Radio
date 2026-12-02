@@ -98,6 +98,9 @@
 15. **Corrección de transición a `playing` en streams `AAC+` (`src/hooks/useRadioPlayer.ts`):**
     - Eliminada la exigencia de `readyState >= 3` (que bloqueaba streams `AAC+` en vivo que oscilan en `readyState === 2`).
     - `ontimeupdate` garantiza la transición de `connecting` a `playing` (y cancela el timeout de conexión) en cuanto `!audio.paused && audio.currentTime > startTime + 0.15`, y restaura `playing` automáticamente tras microcortes de `waiting`, manteniendo el watchdog anti-falsos "En vivo" basado en el avance real de `currentTime`.
+16. **Nuevos filtros de género multi-tag (`Programas / Talk` y `Podcasts`):**
+    - Añadida interfaz `GenreOption` en `src/types/radio.ts` y nuevos chips **Programas / Talk** (`programas`) y **Podcasts** (`podcasts`) en `src/App.tsx`.
+    - En `src/services/radioBrowser.ts`, implementado soporte `MULTI_API_TAGS` y alias normalizados sin tildes en `TAG_SYNONYMS` (`talk`, `entretenimiento`, `entertainment`, `entrevistas`, `humor`, `comedy`, `cultura`, `debate`; `podcast`, `podcasts`, `spoken word`, `mystery`, `paranormal`, `storytelling`), combinando respuestas paralelas deduplicadas por `stationuuid` y manteniendo intactos caché TTL de 5 min, país, región y paginación (`offset`).
 
 ---
 
