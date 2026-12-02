@@ -1,127 +1,100 @@
 # MEMORIA DEL PROYECTO — Nexo FM
 
-Este documento registra el contexto técnico, decisiones de arquitectura, reglas obligatorias, estado actual y pasos pendientes de **Nexo FM** para que cualquier agente o desarrollador que retome el repositorio continúe sin perder contexto.
+> **Propósito de este archivo:** Registrar el historial completo, las decisiones de arquitectura, los contratos de datos, las restricciones de seguridad y el estado actual del entorno para que cualquier agente o desarrollador que retome el proyecto pueda continuar sin perder contexto ni romper invariantes.
 
 ---
 
-## 1. Resumen del proyecto
+## 1. Resumen ejecutivo
 
-- **Nombre:** Nexo FM
-- **Objetivo:** Reproductor de radio online minimalista, ultrarrápido y privado que consume emisoras reales desde **Radio Browser API** (enfoque inicial en Colombia / Medellín) sin anuncios visuales, sin pop-ups ni rastreadores externos.
-- **Repositorio Git:** `https://github.com/Eccy405/Radio.git`
-- **Identidad Git local configurada:**
+- **Proyecto:** Nexo FM — Reproductor de radio online minimalista, ultrarrápido y privado.
+- **Enfoque inicial:** Emisoras verificadas de **Colombia / Medellín** (`countrycode=CO`) con conmutador a modo **Global**.
+- **Principio rector:** Cero anuncios visuales, cero pop-ups, cero rastreadores externos y cero peticiones a dominios de terceros para imágenes/favicons.
+- **Repositorio remoto:** `https://github.com/Eccy405/Radio.git`
+- **Configuración Git local:**
+  - Rama principal: `main`
   - `user.name`: `Eccy405`
   - `user.email`: `estebancyepes.405@gmail.com`
-  - Rama principal: `main`
+  - **Estado del push:** Los commits están creados localmente en `main`; falta ejecutar `git push -u origin main` (requiere autenticación del usuario en GitHub).
 
 ---
 
-## 2. Reglas innegociables (Seguridad, Privacidad y UX)
+## 2. Bitácora cronológica del proceso
 
-Cualquier cambio futuro debe respetar estrictamente estas reglas:
-
-1. **Solo Radio Browser API con nodos explícitos y failover automático:**
-   - `https://de1.api.radio-browser.info/json`
-   - `https://at1.api.radio-browser.info/json`
-   - `https://nl1.api.radio-browser.info/json`
-2. **Parámetros obligatorios en toda consulta a `/stations/search`:**
-   - `lastcheckok=1`
-   - `hidebroken=true`
-   - `order=clickcount`
-   - `reverse=true`
-   - `limit=60`
-3. **Sanitización obligatoria en cliente:**
-   - Solo aceptar streams cuya `url_resolved` empiece por `https://`.
-   - Exigir `ssl_error === 0`.
-   - Descartar URLs que terminen en `.m3u` o `.pls` (ignorando query strings).
-   - Limpiar y renderizar metadatos siempre como texto plano (nunca `dangerouslySetInnerHTML`).
-4. **Cero peticiones a terceros por imágenes:**
-   - **NUNCA** usar `favicon` de la API en `<img>` ni en `MediaMetadata.artwork`.
-   - Usar únicamente insignias locales deterministas (`StationBadge.tsx`).
-5. **Reproducción prioritaria sin bloqueo CORS:**
-   - Nunca forzar `crossOrigin="anonymous"` en un stream que no envíe cabeceras CORS (eso bloquea o silencia el audio en el navegador).
-   - Mantener el modo dual en `useRadioPlayer.ts` y la onda reactiva alternativa en `AudioVisualizer.tsx`.
-6. **Timeout de conexión de 8 segundos:**
-   - Si una emisora permanece en `connecting` durante 8s sin emitir `playing`, pasar a estado `error` con acciones de **Reintentar** y **Siguiente emisora**.
-7. **Estética:**
-   - Modo oscuro profundo (`#09090b` / `#121216`) con acentos neón sutiles (cian/fucsia) estilo consola de radio nocturna.
-   - Diseño *mobile-first* con la consola reproductora fija abajo sin tapar el listado de emisoras (`pb-44 md:pb-32` en `<main>`).
-
----
-
-## 3. Decisiones de arquitectura implementadas
-
-### 3.1. Modelo de datos único (`src/types/radio.ts`)
-- `RadioStation` usa los campos normalizados: `id`, `name`, `streamUrl`, `country`, `countryCode`, `state`, `tags`, `codec`, `bitrate`, `clicks`, `votes`, `language`.
-- **Importante:** `favicon` está omitido deliberadamente del tipo `RadioStation`.
-- `PlaybackStatus`: `'idle' | 'connecting' | 'playing' | 'paused' | 'error'`.
-- `VisualizerMode`: `'idle' | 'realtime' | 'reactive'`.
-- `FavoritesBackupPayload`: `{ app: 'nexo-fm', version: 1, exportedAt: string, favorites: RadioStation[] }`.
-
-### 3.2. Servicio Radio Browser (`src/services/radioBrowser.ts`)
-- Mantiene en memoria el índice del último nodo sano (`activeNodeIndex`) y rota automáticamente si un nodo falla o tarda más de 6s.
-- Incluye normalización de texto sin acentos (`Medellín` = `medellin`, `Electrónica` = `electronica`) y alias de géneros en español (`electronica` -> `electronic`, `noticias` -> `news`, `lofi` -> `lofi`).
-- Filtra por región/ciudad buscando coincidencias en `state`, `name` y `tags`. Si una región en Colombia devuelve pocos resultados en la consulta general, realiza una consulta complementaria acotada y fusiona sin duplicados.
-
-### 3.3. Motor de audio dual + Web Audio (`src/hooks/useRadioPlayer.ts` y `src/utils/radioStatic.ts`)
-- Utiliza dos instancias separadas de `HTMLAudioElement`:
-  - `plainAudioRef`: sin `crossOrigin`, nunca conectado a `createMediaElementSource` (garantiza que siempre haya sonido incluso sin CORS).
-  - `corsAudioRef`: con `crossOrigin="anonymous"`, conectado a `AnalyserNode` para FFT real.
-- Antes de reproducir, ejecuta un sondeo CORS rápido (`probeCorsSupport`, límite 450ms, abortado al recibir cabeceras).
-  - Si el stream soporta CORS -> reproduce en `corsAudioRef` (`visualizerMode = 'realtime'`). Si llegara a fallar con `error`, hace fallback inmediato a `plainAudioRef`.
-  - Si no soporta CORS -> reproduce directamente en `plainAudioRef` (`visualizerMode = 'reactive'`).
-- Estática FM (`playTuningStatic`): genera un pulso de ~170ms de ruido blanco filtrado con pasabanda (1750 Hz) en Web Audio API cuando `staticEnabled` está activo y no está silenciado.
-- Sincroniza `navigator.mediaSession` (`metadata`, `playbackState`, `play`, `pause`, `stop`, `previoustrack`, `nexttrack`).
-
-### 3.4. Visualizador (`src/components/AudioVisualizer.tsx`)
-- Renderizado sobre `<canvas>` con soporte `devicePixelRatio` y `ResizeObserver`.
-- Si `mode === 'realtime'` y `AnalyserNode` entrega energía > 0, dibuja barras FFT reales; si detecta silencio prolongado (>45 frames) o `mode === 'reactive'`, dibuja una onda reactiva multi-armónica escalada por el volumen.
-- En `connecting` dibuja un barrido tipo escáner de dial FM.
-
-### 3.5. Persistencia y respaldo (`src/hooks/useLocalStorage.ts` y `src/utils/favoritesSchema.ts`)
-- Claves en `localStorage`:
-  - `nexo-fm:favorites`
-  - `nexo-fm:recent` (máx. 20 emisoras)
-  - `nexo-fm:volume`
-  - `nexo-fm:static-sfx`
-- `parseAndValidateFavoritesJson` valida JSON, verifica `app === 'nexo-fm'` y `version === 1`, valida cada emisora con `isValidSecureStreamUrl` (HTTPS y sin `.m3u`/`.pls`), deduplica y reporta cuántas emisoras se omitieron.
+1. **Inspección inicial del workspace (`c:\Radio`):**
+   - Directorio inicialmente vacío.
+   - Entorno detectado: Windows, PowerShell, Node.js `v24.19.0`, npm `11.17.0`, Git `2.55.0`.
+2. **Inicialización de Git y proyecto base:**
+   - `git init -b main` + configuración de usuario local (`Eccy405`, `estebancyepes.405@gmail.com`) y remoto `origin`.
+   - Configuración de Vite + React 19 + TypeScript + Tailwind CSS v4 (`@tailwindcss/vite`) + Lucide React.
+3. **Capa de tipos y servicio Radio Browser API (`src/types/radio.ts`, `src/services/radioBrowser.ts`):**
+   - Implementado failover automático entre 3 nodos explícitos:
+     - `https://de1.api.radio-browser.info/json`
+     - `https://at1.api.radio-browser.info/json`
+     - `https://nl1.api.radio-browser.info/json`
+   - Se recuerda el último nodo saludable en memoria para acelerar consultas consecutivas.
+   - Parámetros forzados en toda consulta a `/stations/search`: `lastcheckok=1`, `hidebroken=true`, `order=clickcount`, `reverse=true`, `limit=60`.
+   - Sanitización estricta en cliente: `url_resolved` debe iniciar en `https://`, `ssl_error === 0`, y no terminar en `.m3u`, `.m3u8` o `.pls`.
+   - `favicon` se omite deliberadamente del tipo `RadioStation` para hacer imposible renderizar favicons externos.
+4. **Motor de audio, estática FM y visualizador (`src/hooks/useRadioPlayer.ts`, `src/utils/radioStatic.ts`, `src/components/AudioVisualizer.tsx`):**
+   - Se resolvió el problema clásico de Web Audio API + CORS usando **dos elementos `<audio>`**:
+     - `plainAudioRef`: sin atributo `crossOrigin` y **nunca** conectado a `createMediaElementSource` (garantiza que los streams sin cabeceras CORS siempre suenen y no sean silenciados por el navegador).
+     - `corsAudioRef`: con `crossOrigin="anonymous"` conectado a `AnalyserNode` para FFT real.
+   - Al sintonizar una emisora, `probeCorsSupport()` hace un sondeo `fetch(..., { mode: 'cors' })` con límite de `450ms` y aborta inmediatamente al recibir cabeceras:
+     - Si hay CORS -> reproduce en `corsAudioRef` (`visualizerMode = 'realtime'`). Si falla al reproducir, hace fallback inmediato a `plainAudioRef`.
+     - Si no hay CORS o vence el sondeo -> reproduce en `plainAudioRef` (`visualizerMode = 'reactive'`).
+   - Implementado *timeout* estricto de **8 segundos** en estado `connecting`.
+   - Implementado efecto de estática FM sintética (`playTuningStatic`) con `AudioBuffer` de ruido blanco + filtro pasabanda (`1750 Hz`, `Q = 1.15`).
+   - Integrado `navigator.mediaSession` con metadatos de texto plano y acciones (`play`, `pause`, `stop`, `previoustrack`, `nexttrack`), sin `artwork` externo.
+5. **Persistencia y respaldo JSON (`src/hooks/useLocalStorage.ts`, `src/utils/favoritesSchema.ts`):**
+   - Claves en `localStorage`:
+     - `nexo-fm:favorites` (`RadioStation[]`)
+     - `nexo-fm:recent` (`RadioStation[]`, máximo 20)
+     - `nexo-fm:volume` (`number` entre `0` y `1`)
+     - `nexo-fm:static-sfx` (`'true' | 'false'`)
+   - Exportación/importación `.json` con esquema `{ app: 'nexo-fm', version: 1, exportedAt, favorites }` y validación estricta de cada registro (revalida HTTPS y bloquea `.m3u`/`.pls`).
+6. **Interfaz nocturna y orquestación (`src/App.tsx`, `src/components/*`, `src/index.css`):**
+   - Estética oscura (`#09090b` / `#121216`) con acentos neón cian/fucsia.
+   - `StationBadge.tsx` genera avatares deterministas con hash FNV-1a (detecta frecuencias FM como `99.9` en el nombre o usa iniciales).
+   - Atajos globales (`Espacio`, `ArrowLeft`, `ArrowRight`, `M`) que se desactivan cuando el foco está en `INPUT`, `TEXTAREA`, `SELECT` o `contentEditable`.
+7. **Verificación y hallazgos importantes:**
+   - `npm run typecheck` (`tsc -b --noEmit`) **pasó con 0 errores**.
+   - Se detectó y corrigió que `tailwindcss` y `@tailwindcss/vite` figuraban como `extraneous` en `node_modules` sin estar declarados en `package.json`; se agregaron explícitamente a `devDependencies` para garantizar instalaciones limpias en cualquier máquina.
+   - **Bloqueo conocido del entorno Windows:** al correr `npm run build` (`vite build`), Windows Smart App Control / WDAC bloqueó `node_modules/@rollup/rollup-win32-x64-msvc/rollup.win32-x64-msvc.node` con `ERR_DLOPEN_FAILED`. No es un error del código ni de TypeScript.
 
 ---
 
-## 4. Registro cronológico del proceso
+## 3. Contratos de datos vigentes (NO romper sin actualizar consumidores)
 
-1. **Inicialización del entorno y Git:**
-   - Repositorio inicializado en `c:\Radio` con rama `main`, usuario `Eccy405 <estebancyepes.405@gmail.com>` y remoto `origin = https://github.com/Eccy405/Radio.git`.
-   - Proyecto configurado con React 19, TypeScript 5.8, Vite 6, Tailwind CSS 4 (`@tailwindcss/vite`) y Lucide React.
-2. **Implementación completa del MVP:**
-   - Tipos, servicio Radio Browser, motor de audio, estática sintética, visualizador Canvas, insignias locales, tarjetas, consola inferior, barra lateral de favoritos/recientes y atajos de teclado.
-3. **Verificación de tipos:**
-   - `npm run typecheck` (`tsc -b --noEmit`) ejecutado y validado con **0 errores**.
-4. **Commit inicial:**
-   - `a993b08` — `feat: initial Nexo FM online radio player MVP`.
-5. **Documentación y memoria:**
-   - Redacción completa de `README.md` y creación de `MEMORIA.md`.
+Definidos en `src/types/radio.ts`:
 
----
-
-## 5. Estado actual y bloqueos conocidos del entorno
-
-- **TypeScript:** `npm run typecheck` pasa limpiamente (0 errores).
-- **Bloqueo del entorno local (Windows App Control):**
-  - Al ejecutar `vite` / `npm run build` en esta máquina Windows, la política de **Control de aplicaciones de Windows** bloquea la carga del módulo nativo:
-    `node_modules/@rollup/rollup-win32-x64-msvc/rollup.win32-x64-msvc.node` (`ERR_DLOPEN_FAILED`).
-  - **Importante para el siguiente agente:** No intentar evadir ni desactivar controles de seguridad del SO. El código compila correctamente a nivel de TypeScript; para probar en navegador o generar `dist/` en este equipo, el usuario debe permitir el binario o ejecutar en un entorno sin ese bloqueo (o en CI/GitHub Actions).
-- **Push remoto pendiente:**
-  - Los commits están en local (`main`). Aún no se ha ejecutado `git push -u origin main` (requiere autenticación del usuario en GitHub).
+- **`RadioStation`:**
+  - `id: string` (proveniente de `stationuuid`)
+  - `name: string`
+  - `streamUrl: string` (proveniente de `url_resolved`, siempre `https://`)
+  - `country: string`, `countryCode: string`, `state: string`
+  - `tags: string[]` (máx. 6, minúsculas, sanitizadas)
+  - `codec: string`, `bitrate: number`, `clicks: number`, `votes: number`, `language: string`
+- **`PlaybackStatus`:** `'idle' | 'connecting' | 'playing' | 'paused' | 'error'`
+- **`VisualizerMode`:** `'idle' | 'realtime' | 'reactive'`
+- **`RegionScope`:** `'CO' | 'GLOBAL'`
+- **`FavoritesBackupPayload`:** `{ app: 'nexo-fm', version: 1, exportedAt: string, favorites: RadioStation[] }`
 
 ---
 
-## 6. Siguientes pasos sugeridos (Backlog)
+## 4. Reglas inquebrantables para futuros agentes
 
-1. Hacer `git push -u origin main` para publicar el repositorio en GitHub.
-2. Probar el servidor de desarrollo (`npm run dev`) y verificar visualmente en navegador una vez permitido el módulo nativo de Rollup en Windows (o en otro entorno).
-3. Ideas de evolución post-MVP:
-   - Temporizador de apagado automático (*Sleep Timer*: 15, 30, 60 min).
-   - Selector de más países de Latinoamérica o filtros guardados.
-   - Soporte PWA básico (manifest + iconos locales) para instalar Nexo FM como app de escritorio/móvil.
-   - Pruebas unitarias (Vitest) para `radioBrowser.ts` (sanitización/failover) y `favoritesSchema.ts`.
+1. **Nunca renderizar favicons externos** (`<img>` con URLs de la API) ni agregar fuentes/scripts de terceros (Google Fonts, CDNs de analytics, etc.).
+2. **Nunca forzar `crossOrigin="anonymous"` en el `<audio>` principal** ni conectar un `<audio>` sin CORS a `createMediaElementSource` (silenciaría el audio). Mantener la arquitectura dual de `useRadioPlayer.ts`.
+3. **Nunca usar `dangerouslySetInnerHTML`** para metadatos de emisoras.
+4. **Mantener las reglas de Radio Browser API:** nodos explícitos con fallback, `lastcheckok=1`, `hidebroken=true`, `order=clickcount`, `reverse=true`, `limit=60`, `https://`, `ssl_error === 0`, sin `.m3u`/`.pls`.
+5. **No ignorar el bloqueo de Windows App Control intentando hacks inseguros:** si se necesita verificar el bundle de Vite en este equipo, consultar con el usuario si prefiere probar en WSL/CI o cambiar la política local.
+
+---
+
+## 5. Próximos pasos sugeridos (Backlog)
+
+- [ ] Hacer `git push -u origin main` para publicar el repositorio en GitHub.
+- [ ] Probar `npm run dev` en un entorno sin bloqueo WDAC sobre `rollup-win32-x64-msvc.node` y validar reproducción real de emisoras de Medellín / Colombia.
+- [ ] (Opcional) Añadir tests unitarios con Vitest para `sanitizeStation`, `filterStationsLocally` y `parseAndValidateFavoritesJson`.
+- [ ] (Opcional) Agregar soporte para temporizador de apagado (*Sleep Timer*) y modo compacto/mini-reproductor.
+- [ ] (Opcional) Configurar GitHub Actions (`.github/workflows/ci.yml`) para ejecutar `npm run typecheck` y `npm run build` en Linux (evitando el bloqueo local de Windows).
