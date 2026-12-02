@@ -38,6 +38,7 @@ interface PlayerConsoleProps {
   canNavigate: boolean;
   sleepTimerMinutes: SleepTimerMinutes;
   sleepTimerRemaining: string | null;
+  hiddenOnMobile?: boolean;
   onSelectSleepTimer: (minutes: SleepTimerMinutes) => void;
   onTogglePlayPause: () => void;
   onPrev: () => void;
@@ -63,6 +64,7 @@ export function PlayerConsole({
   canNavigate,
   sleepTimerMinutes,
   sleepTimerRemaining,
+  hiddenOnMobile = false,
   onSelectSleepTimer,
   onTogglePlayPause,
   onPrev,
@@ -100,7 +102,11 @@ export function PlayerConsole({
     : 'Selecciona una emisora o pulsa Sintonizar al azar';
 
   return (
-    <footer className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#0c0c10]/95 backdrop-blur-xl">
+    <footer
+      className={`fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#0c0c10]/95 backdrop-blur-xl ${
+        hiddenOnMobile ? 'hidden md:block' : 'block'
+      }`}
+    >
       {status === 'error' && station && (
         <div className="border-b border-rose-500/20 bg-rose-950/40 px-4 py-2">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 text-xs text-rose-200">

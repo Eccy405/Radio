@@ -8,6 +8,7 @@ import {
   Search,
   ShieldCheck,
   Shuffle,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -21,8 +22,8 @@ import { useSleepTimer } from './hooks/useSleepTimer';
 import {
   clearStationsCache,
   COUNTRY_REGIONS,
+  getPageSizeForScope,
   searchStations,
-  STATIONS_PAGE_SIZE,
 } from './services/radioBrowser';
 import type { GenreOption, RadioStation, RegionScope } from './types/radio';
 
@@ -70,6 +71,9 @@ export function App() {
 
   const [mobileView, setMobileView] = useState<'explore' | 'library'>('explore');
   const [libraryTab, setLibraryTab] = useState<'favorites' | 'recent'>('favorites');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
+  const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
+  const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState<boolean>(false);
 
   const [favorites, setFavorites] = useLocalStorage<RadioStation[]>(FAVORITES_KEY, []);
   const [recent, setRecent] = useLocalStorage<RadioStation[]>(RECENT_KEY, []);
@@ -187,7 +191,7 @@ export function App() {
 
   const handleLoadMore = useCallback(async () => {
     if (isLoadingMore || isLoading || !hasMore) return;
-    const nextOffset = offset + STATIONS_PAGE_SIZE;
+    const nextOffset = offset + getPageSizeForScope(scope);
     setIsLoadingMore(true);
 
     try {
@@ -306,7 +310,32 @@ export function App() {
   const activeCountryLabel =
     COUNTRY_OPTIONS.find((item) => item.code === scope)?.label ?? 'Global';
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    let baselineHeight = window.innerHeight;
+
+    const handleViewportResize = () => {
+      if (window.innerWidth >= 768) {
+        setIsMobileKeyboardOpen(false);
+        return;
+      }
+      if (window.innerHeight > baselineHeight) {
+        baselineHeight = window.innerHeight;
+      }
+      setIsMobileKeyboardOpen(vv.height < baselineHeight * 0.78);
+    };
+
+    vv.addEventListener('resize', handleViewportResize);
+    window.addEventListener('resize', handleViewportResize);
+    return () => {
+      vv.removeEventListener('resize', handleViewportResize);
+      window.removeEventListener('resize', handleViewportResize);
+    };
+  }, []);
+
   const hasActiveFilters = Boolean(searchInput.trim() || region || tag);
+  const activeFilterCount = (region ? 1 : 0) + (tag ? 1 : 0);
 
   return (
     <div className="min-h-screen bg-[#09090b] text-zinc-100">
@@ -315,7 +344,7 @@ export function App() {
         aria-hidden="true"
       />
 
-      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#09090b]/85 backdrop-blur-xl">
+      <header className="z-20 border-b border-white/[0.07] bg-[#09090b]/85 backdrop-blur-xl md:sticky md:top-0">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5">
           <div className="flex items-center gap-3">
             <img
@@ -379,28 +408,38 @@ export function App() {
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 pt-5 pb-44 md:pb-32 lg:grid-cols-[1fr_320px]">
+      <main className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 pt-3 pb-44 md:pt-5 md:pb-32 lg:grid-cols-[1fr_320px]">
         <section className={mobileView === 'library' ? 'hidden lg:block' : 'block'}>
-          <div className="space-y-3 rounded-2xl border border-white/[0.07] bg-[#121216] p-4">
-            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="sticky top-0 z-30 -mx-4 space-y-3 border-b border-white/[0.07] bg-[#09090b]/95 px-4 py-2.5 backdrop-blur-xl md:static md:mx-0 md:rounded-2xl md:border md:bg-[#121216] md:p-4">
+            <div className="flex items-center gap-2 md:gap-2.5">
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-zinc-500" />
                 <input
-                  type="search"
+                  type="text"
+                  inputMode="search"
+                  enterKeyHint="search"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
+                  onFocus={() => {
+                    setIsSearchFocused(true);
+                    setMobileFiltersOpen(false);
+                  }}
+                  onBlur={() => setIsSearchFocused(false)}
                   placeholder={
                     scope === 'CO'
-                      ? 'Buscar emisora en Colombia (ej. Tropicana, Medellín, La Mega)...'
+                      ? 'Buscar emisora o dial (ej. 104.9, Caracol, Medellín)...'
                       : scope === 'GLOBAL'
-                        ? 'Buscar emisoras en todo el mundo por nombre o género...'
-                        : `Buscar emisoras en ${activeCountryLabel} por nombre o género...`
+                        ? 'Buscar emisoras o frecuencias en todo el mundo...'
+                        : `Buscar emisoras o dial en ${activeCountryLabel}...`
                   }
-                  className="w-full rounded-xl border border-white/10 bg-[#09090b] py-2.5 pr-9 pl-10 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-400/50 focus:outline-none focus:ring-2 focus:ring-cyan-400/15"
+                  className="w-full rounded-xl border border-white/10 bg-[#121216] py-2.5 pr-9 pl-10 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-400/50 focus:outline-none focus:ring-2 focus:ring-cyan-400/15 md:bg-[#09090b]"
                 />
                 {searchInput && (
                   <button
                     type="button"
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => setSearchInput('')}
                     className="absolute top-1/2 right-2.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-zinc-400 hover:bg-white/10 hover:text-white"
                     aria-label="Limpiar búsqueda"
@@ -410,7 +449,27 @@ export function App() {
                 )}
               </div>
 
-              <label className="relative flex shrink-0 items-center sm:w-48">
+              <button
+                type="button"
+                onClick={() => setMobileFiltersOpen((prev) => !prev)}
+                aria-expanded={mobileFiltersOpen}
+                aria-label="Mostrar u ocultar filtros"
+                className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition md:hidden ${
+                  mobileFiltersOpen || activeFilterCount > 0
+                    ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
+                    : 'border-white/10 bg-[#121216] text-zinc-300'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Filtros</span>
+                {activeFilterCount > 0 && (
+                  <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-cyan-400 px-1 font-mono text-[10px] font-bold text-zinc-950">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+
+              <label className="relative hidden shrink-0 items-center md:flex md:w-48">
                 <span className="sr-only">Seleccionar país</span>
                 {scope === 'CO' ? (
                   <MapPin className="pointer-events-none absolute left-3 h-4 w-4 text-cyan-400" />
@@ -438,30 +497,79 @@ export function App() {
               </label>
             </div>
 
-            {activeRegions.length > 0 && (
+            <div className={`${mobileFiltersOpen ? 'block' : 'hidden'} space-y-3 pt-1 md:block md:pt-0`}>
+              <label className="relative flex w-full items-center md:hidden">
+                <span className="sr-only">Seleccionar país</span>
+                {scope === 'CO' ? (
+                  <MapPin className="pointer-events-none absolute left-3 h-4 w-4 text-cyan-400" />
+                ) : (
+                  <Globe className="pointer-events-none absolute left-3 h-4 w-4 text-fuchsia-400" />
+                )}
+                <select
+                  value={scope}
+                  onChange={(e) => handleScopeChange(e.target.value as RegionScope)}
+                  aria-label="País de emisoras (móvil)"
+                  className="w-full cursor-pointer appearance-none rounded-xl border border-white/10 bg-[#121216] py-2 pr-8 pl-9 text-xs font-medium text-zinc-100 focus:border-cyan-400/50 focus:outline-none"
+                >
+                  {COUNTRY_OPTIONS.map((country) => (
+                    <option key={country.code} value={country.code} className="bg-[#121216] text-zinc-100">
+                      {country.label}
+                    </option>
+                  ))}
+                </select>
+                <span
+                  className="pointer-events-none absolute right-3 text-[10px] text-zinc-400"
+                  aria-hidden="true"
+                >
+                  ▾
+                </span>
+              </label>
+
+              {activeRegions.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                    Región:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRegion('')}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                      region === ''
+                        ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/40'
+                        : 'bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-200'
+                    }`}
+                  >
+                    Todas
+                  </button>
+                  {activeRegions.map((item) => (
+                    <button
+                      key={item.value}
+                      type="button"
+                      onClick={() => setRegion(item.value)}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                        region === item.value
+                          ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/40'
+                          : 'bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-200'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
-                  Región:
+                  Género:
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setRegion('')}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                    region === ''
-                      ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/40'
-                      : 'bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-200'
-                  }`}
-                >
-                  Todas
-                </button>
-                {activeRegions.map((item) => (
+                {GENRE_TAGS.map((item) => (
                   <button
-                    key={item.value}
+                    key={item.label}
                     type="button"
-                    onClick={() => setRegion(item.value)}
+                    onClick={() => setTag(item.value)}
                     className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                      region === item.value
-                        ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/40'
+                      tag === item.value
+                        ? 'bg-fuchsia-500/20 text-fuchsia-200 ring-1 ring-fuchsia-400/40'
                         : 'bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-200'
                     }`}
                   >
@@ -469,26 +577,6 @@ export function App() {
                   </button>
                 ))}
               </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
-                Género:
-              </span>
-              {GENRE_TAGS.map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => setTag(item.value)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                    tag === item.value
-                      ? 'bg-fuchsia-500/20 text-fuchsia-200 ring-1 ring-fuchsia-400/40'
-                      : 'bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-200'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
             </div>
           </div>
 
@@ -659,6 +747,7 @@ export function App() {
         canNavigate={navPool.length > 0}
         sleepTimerMinutes={sleepTimer.selectedMinutes}
         sleepTimerRemaining={sleepTimer.formattedRemaining}
+        hiddenOnMobile={isSearchFocused || isMobileKeyboardOpen}
         onSelectSleepTimer={sleepTimer.setTimer}
         onTogglePlayPause={player.togglePlayPause}
         onPrev={() => handleStepStation(-1)}

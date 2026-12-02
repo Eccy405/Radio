@@ -6,6 +6,7 @@ import type {
   SpecificCountryCode,
   StationSearchFilters,
 } from '../types/radio';
+import { normalizeSearchText, rankStationsByQuery } from '../utils/stationSearch';
 
 export const RADIO_BROWSER_NODES = [
   'https://de1.api.radio-browser.info/json',
@@ -15,7 +16,12 @@ export const RADIO_BROWSER_NODES = [
 
 const REQUEST_TIMEOUT_MS = 6500;
 export const STATIONS_PAGE_SIZE = 60;
+export const COUNTRY_CATALOG_LIMIT = 300;
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
+
+export function getPageSizeForScope(scope: RegionScope): number {
+  return scope === 'GLOBAL' ? STATIONS_PAGE_SIZE : COUNTRY_CATALOG_LIMIT;
+}
 
 let preferredNodeIndex = 0;
 
@@ -24,12 +30,20 @@ interface SearchCacheEntry {
   result: SearchStationsResult;
 }
 
+interface CountryCatalogEntry {
+  expiresAt: number;
+  stations: RadioStation[];
+  activeNode: string;
+  hasMore: boolean;
+}
+
 const searchCache = new Map<string, SearchCacheEntry>();
+const countryCatalogCache = new Map<string, CountryCatalogEntry>();
 
 function buildCacheKey(filters: StationSearchFilters): string {
   return [
     filters.scope,
-    normalizeText(filters.query),
+    normalizeSearchText(filters.query),
     normalizeText(filters.region),
     normalizeText(filters.tag),
     String(Math.max(0, filters.offset ?? 0)),
@@ -38,6 +52,7 @@ function buildCacheKey(filters: StationSearchFilters): string {
 
 export function clearStationsCache(): void {
   searchCache.clear();
+  countryCatalogCache.clear();
 }
 
 /**
@@ -164,13 +179,16 @@ export function sanitizeStation(raw: RawRadioBrowserStation): RadioStation | nul
   };
 }
 
-function buildSearchParams(extra: Record<string, string | undefined>): URLSearchParams {
+function buildSearchParams(
+  extra: Record<string, string | undefined>,
+  limit = STATIONS_PAGE_SIZE
+): URLSearchParams {
   const params = new URLSearchParams({
     lastcheckok: '1',
     hidebroken: 'true',
     order: 'clickcount',
     reverse: 'true',
-    limit: '60',
+    limit: String(limit),
   });
 
   for (const [key, value] of Object.entries(extra)) {
@@ -382,20 +400,6 @@ function matchesTag(station: RadioStation, tag: string): boolean {
   return aliases.some((alias) => haystack.includes(alias));
 }
 
-function matchesQuery(station: RadioStation, query: string): boolean {
-  const normQuery = normalizeText(query);
-  if (!normQuery) return true;
-
-  const haystack = normalizeText(
-    `${station.name} ${station.state} ${station.country} ${station.tags.join(' ')}`
-  );
-
-  return normQuery
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((token) => haystack.includes(token));
-}
-
 function deduplicateStations(stations: RadioStation[]): RadioStation[] {
   const seenIds = new Set<string>();
   const seenUrls = new Set<string>();
@@ -418,9 +422,56 @@ export interface SearchStationsResult {
   fromCache: boolean;
 }
 
+async function fetchCountryCatalog(
+  countryCode: SpecificCountryCode,
+  offset: number,
+  signal?: AbortSignal
+): Promise<CountryCatalogEntry> {
+  const catalogKey = `${countryCode}|${offset}`;
+  const cached = countryCatalogCache.get(catalogKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached;
+  }
+  if (cached) {
+    countryCatalogCache.delete(catalogKey);
+  }
+
+  const params = buildSearchParams(
+    {
+      countrycode: countryCode,
+      offset: offset > 0 ? String(offset) : undefined,
+    },
+    COUNTRY_CATALOG_LIMIT
+  );
+
+  const { data, node } = await fetchFromRadioBrowser<RawRadioBrowserStation[]>(
+    '/stations/search',
+    params,
+    signal
+  );
+
+  const rawList = Array.isArray(data) ? data : [];
+  const stations = deduplicateStations(
+    rawList
+      .map((item) => sanitizeStation(item))
+      .filter((station): station is RadioStation => station !== null)
+  );
+
+  const entry: CountryCatalogEntry = {
+    expiresAt: Date.now() + CACHE_TTL_MS,
+    stations,
+    activeNode: node,
+    hasMore: rawList.length >= COUNTRY_CATALOG_LIMIT,
+  };
+
+  countryCatalogCache.set(catalogKey, entry);
+  return entry;
+}
+
 /**
  * Consulta emisoras verificadas en Radio Browser con fallback automático entre nodos,
- * paginación por offset, caché en memoria (TTL 5 min) y sanitización estricta del lado cliente.
+ * catálogo ampliado por país (limit=300), paginación por offset, caché en memoria (TTL 5 min),
+ * búsqueda inteligente en cliente (fuzzy + frecuencias) y sanitización estricta.
  */
 export async function searchStations(
   filters: StationSearchFilters,
@@ -438,12 +489,50 @@ export async function searchStations(
 
   const { scope, query, region, tag } = filters;
   const trimmedQuery = query.trim();
+  const normQuery = normalizeSearchText(trimmedQuery);
   const normTag = normalizeText(tag);
   const multiTags = !trimmedQuery && normTag ? MULTI_API_TAGS[normTag] : undefined;
   const apiTag = normTag ? (TAG_SYNONYMS[normTag]?.[0] ?? normTag) : undefined;
   const countrycode = scope === 'GLOBAL' ? undefined : scope;
   const offsetStr = offset > 0 ? String(offset) : undefined;
 
+  let baseStations: RadioStation[] = [];
+  let activeNode = '';
+  let hasMore = false;
+
+  // 1. Si hay un país específico seleccionado, priorizar el catálogo amplio cacheado (limit=300)
+  if (scope !== 'GLOBAL') {
+    const catalog = await fetchCountryCatalog(scope, offset, signal);
+    baseStations = catalog.stations;
+    activeNode = catalog.activeNode;
+    hasMore = catalog.hasMore;
+
+    const localMatches = rankStationsByQuery(
+      baseStations
+        .filter((station) => matchesRegion(station, region, scope))
+        .filter((station) => matchesTag(station, tag)),
+      trimmedQuery
+    );
+
+    // Si ya tenemos suficientes resultados locales o no hay filtro especial que requiera complemento remoto
+    const needsRemoteSupplement =
+      (Boolean(normQuery) && localMatches.length < 6) ||
+      (Boolean(multiTags) && localMatches.length < 10) ||
+      (Boolean(region.trim()) && localMatches.length < 8);
+
+    if (!needsRemoteSupplement) {
+      const result: SearchStationsResult = {
+        stations: localMatches,
+        activeNode,
+        hasMore,
+        fromCache: false,
+      };
+      searchCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, result });
+      return result;
+    }
+  }
+
+  // 2. Consultas remotas (modo GLOBAL o complemento cuando el catálogo de 300 tiene pocas coincidencias)
   const requests: Promise<{ data: RawRadioBrowserStation[]; node: string }>[] = [];
 
   if (multiTags && multiTags.length > 0) {
@@ -457,20 +546,11 @@ export async function searchStations(
         fetchFromRadioBrowser<RawRadioBrowserStation[]>('/stations/search', multiParams, signal)
       );
     }
-    if (countrycode) {
-      const countryBaseParams = buildSearchParams({
-        countrycode,
-        offset: offsetStr,
-      });
-      requests.push(
-        fetchFromRadioBrowser<RawRadioBrowserStation[]>('/stations/search', countryBaseParams, signal)
-      );
-    }
-  } else {
+  } else if (scope === 'GLOBAL' || normQuery) {
     const baseParams = buildSearchParams({
       countrycode,
-      name: trimmedQuery || undefined,
-      tag: !trimmedQuery && apiTag ? apiTag : undefined,
+      name: normQuery || undefined,
+      tag: !normQuery && apiTag ? apiTag : undefined,
       offset: offsetStr,
     });
     requests.push(
@@ -498,10 +578,10 @@ export async function searchStations(
     );
   }
 
-  if (trimmedQuery && !apiTag) {
+  if (normQuery && !apiTag) {
     const tagQueryParams = buildSearchParams({
       countrycode,
-      tag: normalizeText(trimmedQuery),
+      tag: normQuery,
       offset: offsetStr,
     });
     requests.push(
@@ -509,38 +589,45 @@ export async function searchStations(
     );
   }
 
-  const settled = await Promise.allSettled(requests);
-  const fulfilled = settled.filter(
-    (item): item is PromiseFulfilledResult<{ data: RawRadioBrowserStation[]; node: string }> =>
-      item.status === 'fulfilled'
-  );
-
-  if (fulfilled.length === 0) {
-    const firstRejected = settled.find(
-      (item): item is PromiseRejectedResult => item.status === 'rejected'
+  let remoteStations: RadioStation[] = [];
+  if (requests.length > 0) {
+    const settled = await Promise.allSettled(requests);
+    const fulfilled = settled.filter(
+      (item): item is PromiseFulfilledResult<{ data: RawRadioBrowserStation[]; node: string }> =>
+        item.status === 'fulfilled'
     );
-    throw firstRejected?.reason ?? new Error('No se pudieron cargar emisoras.');
+
+    if (fulfilled.length === 0 && baseStations.length === 0) {
+      const firstRejected = settled.find(
+        (item): item is PromiseRejectedResult => item.status === 'rejected'
+      );
+      throw firstRejected?.reason ?? new Error('No se pudieron cargar emisoras.');
+    }
+
+    if (fulfilled.length > 0) {
+      if (!activeNode) activeNode = fulfilled[0].value.node;
+      if (scope === 'GLOBAL') {
+        hasMore = fulfilled.some(
+          (res) => Array.isArray(res.value.data) && res.value.data.length >= STATIONS_PAGE_SIZE
+        );
+      }
+      const rawCombined = fulfilled.flatMap((res) =>
+        Array.isArray(res.value.data) ? res.value.data : []
+      );
+      remoteStations = rawCombined
+        .map((item) => sanitizeStation(item))
+        .filter((station): station is RadioStation => station !== null);
+    }
   }
 
-  const activeNode = fulfilled[0].value.node;
-  const hasMore = fulfilled.some(
-    (res) => Array.isArray(res.value.data) && res.value.data.length >= STATIONS_PAGE_SIZE
-  );
-  const rawCombined = fulfilled.flatMap((res) =>
-    Array.isArray(res.value.data) ? res.value.data : []
-  );
+  const combined = deduplicateStations([...baseStations, ...remoteStations]);
 
-  const sanitized = deduplicateStations(
-    rawCombined
-      .map((item) => sanitizeStation(item))
-      .filter((station): station is RadioStation => station !== null)
+  const filtered = rankStationsByQuery(
+    combined
+      .filter((station) => matchesRegion(station, region, scope))
+      .filter((station) => matchesTag(station, tag)),
+    trimmedQuery
   );
-
-  const filtered = sanitized
-    .filter((station) => matchesRegion(station, region, scope))
-    .filter((station) => matchesTag(station, tag))
-    .filter((station) => matchesQuery(station, trimmedQuery))
-    .sort((a, b) => b.clicks - a.clicks);
 
   const result: SearchStationsResult = {
     stations: filtered,

@@ -104,6 +104,10 @@
 17. **Blindaje de despliegue en Vercel (`vercel.json` + `public/sw.js`):**
     - Ajustado el *rewrite* SPA en `vercel.json` a `/((?!assets/|.*\\..*).*)` -> `/index.html` para que `/assets/*` y archivos con extensión nunca reciban `text/html` (evitando errores de MIME en módulos JS antiguos) y añadido `Cache-Control: no-cache, no-store, must-revalidate` en `/` y `/index.html`.
     - Actualizado `public/sw.js` a `black-dragon-fm-static-v4` con estrategia Network-First (`cache: 'no-store'`) para navegación e `/index.html`, `skipWaiting()` + `clients.claim()` y limpieza de cachés obsoletos, manteniendo intacta la regla de nunca interceptar peticiones externas ni streams.
+18. **Búsqueda inteligente (fuzzy + frecuencias), catálogo ampliado y UX móvil:**
+    - Creado `src/utils/stationSearch.ts` con normalización sin tildes/puntuación/comas (`104,9` -> `104.9`), extracción de frecuencias FM/AM, distancia de Levenshtein acotada (1 error en 4–6 letras, 2 errores en 7+ letras) y ranking por relevancia (frecuencia/nombre exacto > prefijo > parcial > difusa > popularidad).
+    - En `src/services/radioBrowser.ts`, ampliado el catálogo por país específico a `limit=300` (`COUNTRY_CATALOG_LIMIT`) cacheado en memoria durante 5 minutos (`countryCatalogCache`), combinando con búsqueda remota normalizada cuando es necesario y manteniendo sanitización estricta HTTPS.
+    - En `src/App.tsx` y `src/components/PlayerConsole.tsx`: buscador `type="text"` sin doble `x`, sticky compacto arriba en móvil (`< md`), filtros `REGIÓN` / `GÉNERO` / país colapsables tras botón **"Filtros"** con badge contador que se pliega automáticamente al enfocar el buscador, y ocultamiento temporal de `PlayerConsole` en móvil cuando el buscador tiene foco o el teclado virtual reduce `visualViewport`.
 
 ---
 
