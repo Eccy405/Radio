@@ -40,7 +40,7 @@ export function StationCard({
         <div className="relative">
           <StationBadge id={station.id} name={station.name} isActive={isCurrent} />
           <span
-            className={`absolute inset-0 flex items-center justify-center rounded-xl bg-black/55 transition-opacity ${
+            className={`absolute inset-0 flex items-center justify-center rounded-xl bg-zinc-950/90 backdrop-blur-xs transition-opacity ${
               isCurrent ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
             }`}
           >

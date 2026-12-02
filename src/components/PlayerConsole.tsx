@@ -265,15 +265,16 @@ export function PlayerConsole({
             <button
               type="button"
               onClick={onToggleStatic}
-              className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+              className={`flex h-9 items-center justify-center gap-1 rounded-xl px-2 font-mono text-[10px] transition ${
                 staticEnabled
-                  ? 'bg-cyan-500/15 text-cyan-300'
+                  ? 'bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-400/25'
                   : 'text-zinc-500 hover:bg-white/10 hover:text-zinc-300'
               }`}
               aria-label="Alternar efecto de estática FM"
               title={staticEnabled ? 'Estática FM activada' : 'Estática FM desactivada'}
             >
-              <Waves className="h-4 w-4" />
+              <Waves className="h-3.5 w-3.5" />
+              <span>FX</span>
             </button>
             <button
               type="button"
@@ -363,7 +364,7 @@ export function PlayerConsole({
             <button
               type="button"
               onClick={onToggleStatic}
-              className={`hidden h-8 w-8 items-center justify-center rounded-lg transition md:flex ${
+              className={`hidden h-8 items-center justify-center gap-1 rounded-lg px-2 font-mono text-[11px] transition md:inline-flex ${
                 staticEnabled
                   ? 'bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-400/25'
                   : 'text-zinc-500 hover:bg-white/10 hover:text-zinc-300'
@@ -376,6 +377,7 @@ export function PlayerConsole({
               }
             >
               <Waves className="h-3.5 w-3.5" />
+              <span>Dial FX</span>
             </button>
 
             <button

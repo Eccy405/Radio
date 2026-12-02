@@ -535,21 +535,23 @@ export function App() {
           )}
         </section>
 
-        <div className={mobileView === 'explore' ? 'hidden lg:block' : 'block'}>
-          <div className="lg:sticky lg:top-20">
-            <FavoritesSidebar
-              favorites={favorites}
-              recent={recent}
-              currentStationId={player.currentStation?.id ?? null}
-              status={player.status}
-              activeTab={libraryTab}
-              onTabChange={setLibraryTab}
-              onSelectStation={handleSelectStation}
-              onRemoveFavorite={handleToggleFavorite}
-              onImportFavorites={handleImportFavorites}
-              onClearRecent={() => setRecent([])}
-            />
-          </div>
+        <div
+          className={`self-start lg:sticky lg:top-6 ${
+            mobileView === 'explore' ? 'hidden lg:block' : 'block'
+          }`}
+        >
+          <FavoritesSidebar
+            favorites={favorites}
+            recent={recent}
+            currentStationId={player.currentStation?.id ?? null}
+            status={player.status}
+            activeTab={libraryTab}
+            onTabChange={setLibraryTab}
+            onSelectStation={handleSelectStation}
+            onRemoveFavorite={handleToggleFavorite}
+            onImportFavorites={handleImportFavorites}
+            onClearRecent={() => setRecent([])}
+          />
         </div>
       </main>
 

@@ -67,6 +67,10 @@
    - **Selector rápido de país:** `RegionScope` ampliado a `'GLOBAL' | 'CO' | 'ES' | 'MX' | 'AR' | 'US' | 'JP'` en `src/types/radio.ts`, propagado en `src/services/radioBrowser.ts` y expuesto como `<select>` compacto en el explorador (`src/App.tsx`), manteniendo `CO` por defecto y sus filtros regionales.
    - **Sleep Timer (Temporizador de apagado):** creado hook modular `src/hooks/useSleepTimer.ts` (opciones `15`, `30`, `60` min y `Off`) con cuenta regresiva `MM:SS` en `src/components/PlayerConsole.tsx` que invoca `player.pause()` automáticamente al expirar.
    - **Recuperación de última emisora:** `src/hooks/useRadioPlayer.ts` guarda la última emisora en `localStorage` bajo `nexo-fm:last-station` y la restaura al recargar validando nuevamente `https://` y sanitización, cargándola en estado `'paused'` (sin autoplay invasivo).
+9. **Pulido visual v1.1.1:**
+   - En `src/components/StationCard.tsx`, el overlay de Play/Pause sobre `StationBadge` usa `bg-zinc-950/90 backdrop-blur-xs` para evitar solapamiento visual con la frecuencia FM.
+   - En `src/App.tsx`, la barra lateral `FavoritesSidebar` pasa a `self-start lg:sticky lg:top-6` en escritorio manteniendo `pb-44 md:pb-32` en `<main>` para despejar `PlayerConsole`.
+   - En `src/components/PlayerConsole.tsx`, el botón de estática FM incorpora microetiqueta visible (`FX` en móvil y `Dial FX` en escritorio).
 
 ---
 
