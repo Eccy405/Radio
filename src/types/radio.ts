@@ -31,7 +31,9 @@ export interface RadioStation {
   language: string;
 }
 
-export type RegionScope = 'CO' | 'GLOBAL';
+export type RegionScope = 'GLOBAL' | 'CO' | 'ES' | 'MX' | 'AR' | 'US' | 'JP';
+
+export type SleepTimerMinutes = 0 | 15 | 30 | 60;
 
 export interface StationSearchFilters {
   scope: RegionScope;

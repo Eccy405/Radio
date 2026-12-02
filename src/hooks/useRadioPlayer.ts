@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isValidSecureStreamUrl, sanitizePlainText } from '../services/radioBrowser';
 import type { PlaybackStatus, RadioStation, VisualizerMode } from '../types/radio';
 import { getSharedAudioContext, playTuningStatic } from '../utils/radioStatic';
 
@@ -7,6 +8,63 @@ const CORS_PROBE_TIMEOUT_MS = 450;
 
 const VOLUME_STORAGE_KEY = 'nexo-fm:volume';
 const STATIC_STORAGE_KEY = 'nexo-fm:static-sfx';
+const LAST_STATION_STORAGE_KEY = 'nexo-fm:last-station';
+
+function readStoredLastStation(): RadioStation | null {
+  try {
+    const raw = window.localStorage.getItem(LAST_STATION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+
+    const id = sanitizePlainText(parsed.id, 64);
+    const name = sanitizePlainText(parsed.name, 90);
+    const streamUrl = typeof parsed.streamUrl === 'string' ? parsed.streamUrl.trim() : '';
+    if (!id || !name || !isValidSecureStreamUrl(streamUrl)) return null;
+
+    const rawTags = Array.isArray(parsed.tags) ? parsed.tags : [];
+    const tags: string[] = [];
+    for (const t of rawTags) {
+      const clean = sanitizePlainText(t, 28).toLowerCase();
+      if (clean && !tags.includes(clean)) tags.push(clean);
+      if (tags.length >= 6) break;
+    }
+
+    return {
+      id,
+      name,
+      streamUrl,
+      country: sanitizePlainText(parsed.country, 60),
+      countryCode: sanitizePlainText(parsed.countryCode, 4).toUpperCase(),
+      state: sanitizePlainText(parsed.state, 60),
+      tags,
+      codec: sanitizePlainText(parsed.codec, 16).toUpperCase(),
+      bitrate:
+        typeof parsed.bitrate === 'number' && Number.isFinite(parsed.bitrate) && parsed.bitrate >= 0
+          ? Math.round(parsed.bitrate)
+          : 0,
+      clicks:
+        typeof parsed.clicks === 'number' && Number.isFinite(parsed.clicks) && parsed.clicks >= 0
+          ? Math.round(parsed.clicks)
+          : 0,
+      votes:
+        typeof parsed.votes === 'number' && Number.isFinite(parsed.votes) && parsed.votes >= 0
+          ? Math.round(parsed.votes)
+          : 0,
+      language: sanitizePlainText(parsed.language, 40),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredLastStation(station: RadioStation): void {
+  try {
+    window.localStorage.setItem(LAST_STATION_STORAGE_KEY, JSON.stringify(station));
+  } catch {
+    // Ignorar errores de cuota o modo privado
+  }
+}
 
 function readStoredVolume(): number {
   try {
@@ -55,8 +113,9 @@ interface UseRadioPlayerOptions {
 }
 
 export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
-  const [currentStation, setCurrentStation] = useState<RadioStation | null>(null);
-  const [status, setStatus] = useState<PlaybackStatus>('idle');
+  const [initialStation] = useState<RadioStation | null>(() => readStoredLastStation());
+  const [currentStation, setCurrentStation] = useState<RadioStation | null>(initialStation);
+  const [status, setStatus] = useState<PlaybackStatus>(initialStation ? 'paused' : 'idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [visualizerMode, setVisualizerMode] = useState<VisualizerMode>('idle');
   const [volume, setVolumeState] = useState<number>(readStoredVolume);
@@ -257,6 +316,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       stopAudioElement(corsAudioRef.current);
 
       setCurrentStation(station);
+      writeStoredLastStation(station);
       setStatus('connecting');
       setErrorMessage(null);
       setVisualizerMode('idle');
@@ -282,21 +342,30 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     [clearConnectionTimer, startPlaybackOnEngine, stopAudioElement]
   );
 
+  const pause = useCallback(() => {
+    attemptIdRef.current++;
+    clearConnectionTimer();
+    plainAudioRef.current?.pause();
+    corsAudioRef.current?.pause();
+    if (currentStationRef.current) {
+      setStatus('paused');
+    } else {
+      setStatus('idle');
+    }
+    setVisualizerMode('idle');
+  }, [clearConnectionTimer]);
+
   const togglePlayPause = useCallback(() => {
     const station = currentStationRef.current;
     if (!station) return;
 
     if (statusRef.current === 'playing' || statusRef.current === 'connecting') {
-      clearConnectionTimer();
-      const active = getActiveAudio();
-      active?.pause();
-      setStatus('paused');
-      setVisualizerMode('idle');
+      pause();
       return;
     }
 
     void tuneStation(station);
-  }, [clearConnectionTimer, getActiveAudio, tuneStation]);
+  }, [pause, tuneStation]);
 
   const retry = useCallback(() => {
     if (currentStationRef.current) {
@@ -416,6 +485,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     isMuted,
     staticEnabled,
     tuneStation,
+    pause,
     togglePlayPause,
     retry,
     stop,

@@ -2,6 +2,7 @@ import {
   AlertCircle,
   Heart,
   Loader2,
+  Moon,
   Pause,
   Play,
   Radio,
@@ -13,7 +14,14 @@ import {
   VolumeX,
   Waves,
 } from 'lucide-react';
-import type { PlaybackStatus, RadioStation, VisualizerMode } from '../types/radio';
+import { useEffect, useRef, useState } from 'react';
+import { SLEEP_TIMER_OPTIONS } from '../hooks/useSleepTimer';
+import type {
+  PlaybackStatus,
+  RadioStation,
+  SleepTimerMinutes,
+  VisualizerMode,
+} from '../types/radio';
 import { AudioVisualizer } from './AudioVisualizer';
 import { StationBadge } from './StationBadge';
 
@@ -28,6 +36,9 @@ interface PlayerConsoleProps {
   staticEnabled: boolean;
   isFavorite: boolean;
   canNavigate: boolean;
+  sleepTimerMinutes: SleepTimerMinutes;
+  sleepTimerRemaining: string | null;
+  onSelectSleepTimer: (minutes: SleepTimerMinutes) => void;
   onTogglePlayPause: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -50,6 +61,9 @@ export function PlayerConsole({
   staticEnabled,
   isFavorite,
   canNavigate,
+  sleepTimerMinutes,
+  sleepTimerRemaining,
+  onSelectSleepTimer,
   onTogglePlayPause,
   onPrev,
   onNext,
@@ -60,6 +74,27 @@ export function PlayerConsole({
   onToggleStatic,
   onToggleFavorite,
 }: PlayerConsoleProps) {
+  const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
+  const sleepMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!sleepMenuOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (sleepMenuRef.current && !sleepMenuRef.current.contains(event.target as Node)) {
+        setSleepMenuOpen(false);
+      }
+    };
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSleepMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [sleepMenuOpen]);
+
   const location = station
     ? [station.state, station.country].filter(Boolean).join(', ')
     : 'Selecciona una emisora o pulsa Sintonizar al azar';
@@ -126,6 +161,11 @@ export function PlayerConsole({
                 <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300 ring-1 ring-emerald-400/25">
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
                   En vivo
+                </span>
+              )}
+              {status === 'paused' && station && (
+                <span className="inline-flex shrink-0 items-center rounded-full bg-zinc-800/90 px-2 py-0.5 font-mono text-[10px] text-zinc-400 ring-1 ring-white/10">
+                  Pausado
                 </span>
               )}
               {status === 'error' && (
@@ -210,6 +250,20 @@ export function PlayerConsole({
           <div className="flex items-center gap-1.5 md:hidden">
             <button
               type="button"
+              onClick={() => setSleepMenuOpen((prev) => !prev)}
+              className={`flex h-9 items-center justify-center gap-1 rounded-xl px-2 text-[11px] font-mono transition ${
+                sleepTimerRemaining
+                  ? 'bg-violet-500/20 text-violet-200 ring-1 ring-violet-400/35'
+                  : 'text-zinc-500 hover:bg-white/10 hover:text-zinc-300'
+              }`}
+              aria-label="Temporizador de apagado"
+              title="Sleep Timer"
+            >
+              <Moon className="h-3.5 w-3.5" />
+              {sleepTimerRemaining && <span>{sleepTimerRemaining}</span>}
+            </button>
+            <button
+              type="button"
               onClick={onToggleStatic}
               className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
                 staticEnabled
@@ -247,11 +301,69 @@ export function PlayerConsole({
             />
           </div>
 
-          <div className="hidden items-center gap-2 md:flex">
+          <div className="relative flex items-center gap-2" ref={sleepMenuRef}>
+            {sleepMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Temporizador de apagado"
+                className="absolute right-0 bottom-12 z-50 w-40 rounded-xl border border-white/10 bg-[#121216] p-1.5 shadow-2xl"
+              >
+                <p className="px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                  Sleep Timer
+                </p>
+                {SLEEP_TIMER_OPTIONS.map((mins) => {
+                  const isSelected = sleepTimerMinutes === mins;
+                  return (
+                    <button
+                      key={mins}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onSelectSleepTimer(mins);
+                        setSleepMenuOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                        isSelected
+                          ? 'bg-violet-500/20 font-medium text-violet-200 ring-1 ring-violet-400/30'
+                          : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+                      }`}
+                    >
+                      <span>{mins === 0 ? 'Desactivar (Off)' : `${mins} minutos`}</span>
+                      {isSelected && mins > 0 && sleepTimerRemaining && (
+                        <span className="font-mono text-[10px] text-violet-300">
+                          {sleepTimerRemaining}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setSleepMenuOpen((prev) => !prev)}
+              className={`hidden h-8 items-center justify-center gap-1 rounded-lg px-2 font-mono text-[11px] transition md:inline-flex ${
+                sleepTimerRemaining
+                  ? 'bg-violet-500/20 text-violet-200 ring-1 ring-violet-400/35'
+                  : 'text-zinc-500 hover:bg-white/10 hover:text-zinc-300'
+              }`}
+              aria-label="Configurar temporizador de apagado"
+              aria-expanded={sleepMenuOpen}
+              title={
+                sleepTimerRemaining
+                  ? `Apagado automático en ${sleepTimerRemaining}`
+                  : 'Sleep Timer (15, 30, 60 min)'
+              }
+            >
+              <Moon className="h-3.5 w-3.5" />
+              {sleepTimerRemaining && <span>{sleepTimerRemaining}</span>}
+            </button>
+
             <button
               type="button"
               onClick={onToggleStatic}
-              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              className={`hidden h-8 w-8 items-center justify-center rounded-lg transition md:flex ${
                 staticEnabled
                   ? 'bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-400/25'
                   : 'text-zinc-500 hover:bg-white/10 hover:text-zinc-300'
@@ -269,7 +381,7 @@ export function PlayerConsole({
             <button
               type="button"
               onClick={onToggleMute}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/10 hover:text-white"
+              className="hidden h-8 w-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/10 hover:text-white md:flex"
               aria-label={isMuted ? 'Activar sonido (M)' : 'Silenciar (M)'}
               title={isMuted ? 'Quitar silencio (M)' : 'Silenciar (M)'}
             >
@@ -287,7 +399,7 @@ export function PlayerConsole({
               step={0.01}
               value={isMuted ? 0 : volume}
               onChange={(e) => onVolumeChange(Number(e.target.value))}
-              className="nexo-slider w-20"
+              className="nexo-slider hidden w-20 md:block"
               aria-label="Control de volumen"
             />
           </div>

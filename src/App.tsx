@@ -17,12 +17,23 @@ import { StationCard } from './components/StationCard';
 import { useDebounce } from './hooks/useDebounce';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useRadioPlayer } from './hooks/useRadioPlayer';
+import { useSleepTimer } from './hooks/useSleepTimer';
 import { searchStations } from './services/radioBrowser';
 import type { RadioStation, RegionScope } from './types/radio';
 
 const FAVORITES_KEY = 'nexo-fm:favorites';
 const RECENT_KEY = 'nexo-fm:recent';
 const MAX_RECENT = 20;
+
+const COUNTRY_OPTIONS: readonly { code: RegionScope; label: string; short: string }[] = [
+  { code: 'CO', label: 'Colombia', short: 'CO' },
+  { code: 'GLOBAL', label: 'Global / Todos', short: 'ALL' },
+  { code: 'ES', label: 'España', short: 'ES' },
+  { code: 'MX', label: 'México', short: 'MX' },
+  { code: 'AR', label: 'Argentina', short: 'AR' },
+  { code: 'US', label: 'Estados Unidos', short: 'US' },
+  { code: 'JP', label: 'Japón', short: 'JP' },
+];
 
 const COLOMBIA_REGIONS = [
   { label: 'Todas', value: '' },
@@ -88,6 +99,8 @@ export function App() {
     onNext: playerCallbacks.next,
     onPrev: playerCallbacks.prev,
   });
+
+  const sleepTimer = useSleepTimer(player.pause);
 
   const handleSelectStation = useCallback(
     (station: RadioStation) => {
@@ -233,10 +246,13 @@ export function App() {
 
   const handleScopeChange = (nextScope: RegionScope) => {
     setScope(nextScope);
-    if (nextScope === 'GLOBAL') {
+    if (nextScope !== 'CO') {
       setRegion('');
     }
   };
+
+  const activeCountryLabel =
+    COUNTRY_OPTIONS.find((item) => item.code === scope)?.label ?? 'Global';
 
   const hasActiveFilters = Boolean(searchInput.trim() || region || tag);
 
@@ -268,33 +284,6 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="flex items-center rounded-xl bg-[#121216] p-1 ring-1 ring-white/[0.08]">
-              <button
-                type="button"
-                onClick={() => handleScopeChange('CO')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                  scope === 'CO'
-                    ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/30'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                <MapPin className="h-3.5 w-3.5" />
-                Colombia
-              </button>
-              <button
-                type="button"
-                onClick={() => handleScopeChange('GLOBAL')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                  scope === 'GLOBAL'
-                    ? 'bg-fuchsia-500/20 text-fuchsia-200 ring-1 ring-fuchsia-400/30'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                <Globe className="h-3.5 w-3.5" />
-                Global
-              </button>
-            </div>
-
             <button
               type="button"
               onClick={handleRandomStation}
@@ -339,29 +328,60 @@ export function App() {
       <main className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 pt-5 pb-44 md:pb-32 lg:grid-cols-[1fr_320px]">
         <section className={mobileView === 'library' ? 'hidden lg:block' : 'block'}>
           <div className="space-y-3 rounded-2xl border border-white/[0.07] bg-[#121216] p-4">
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-              <input
-                type="search"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder={
-                  scope === 'CO'
-                    ? 'Buscar emisora en Colombia (ej. Tropicana, Medellín, La Mega, Radioacktiva)...'
-                    : 'Buscar emisoras en todo el mundo por nombre o género...'
-                }
-                className="w-full rounded-xl border border-white/10 bg-[#09090b] py-2.5 pr-9 pl-10 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-400/50 focus:outline-none focus:ring-2 focus:ring-cyan-400/15"
-              />
-              {searchInput && (
-                <button
-                  type="button"
-                  onClick={() => setSearchInput('')}
-                  className="absolute top-1/2 right-2.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-zinc-400 hover:bg-white/10 hover:text-white"
-                  aria-label="Limpiar búsqueda"
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                <input
+                  type="search"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder={
+                    scope === 'CO'
+                      ? 'Buscar emisora en Colombia (ej. Tropicana, Medellín, La Mega)...'
+                      : scope === 'GLOBAL'
+                        ? 'Buscar emisoras en todo el mundo por nombre o género...'
+                        : `Buscar emisoras en ${activeCountryLabel} por nombre o género...`
+                  }
+                  className="w-full rounded-xl border border-white/10 bg-[#09090b] py-2.5 pr-9 pl-10 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-400/50 focus:outline-none focus:ring-2 focus:ring-cyan-400/15"
+                />
+                {searchInput && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchInput('')}
+                    className="absolute top-1/2 right-2.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-zinc-400 hover:bg-white/10 hover:text-white"
+                    aria-label="Limpiar búsqueda"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <label className="relative flex shrink-0 items-center sm:w-48">
+                <span className="sr-only">Seleccionar país</span>
+                {scope === 'CO' ? (
+                  <MapPin className="pointer-events-none absolute left-3 h-4 w-4 text-cyan-400" />
+                ) : (
+                  <Globe className="pointer-events-none absolute left-3 h-4 w-4 text-fuchsia-400" />
+                )}
+                <select
+                  value={scope}
+                  onChange={(e) => handleScopeChange(e.target.value as RegionScope)}
+                  aria-label="País de emisoras"
+                  className="w-full cursor-pointer appearance-none rounded-xl border border-white/10 bg-[#09090b] py-2.5 pr-8 pl-9 text-sm font-medium text-zinc-100 transition hover:border-white/20 focus:border-cyan-400/50 focus:outline-none focus:ring-2 focus:ring-cyan-400/15"
                 >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
+                  {COUNTRY_OPTIONS.map((country) => (
+                    <option key={country.code} value={country.code} className="bg-[#121216] text-zinc-100">
+                      {country.label}
+                    </option>
+                  ))}
+                </select>
+                <span
+                  className="pointer-events-none absolute right-3 text-[10px] text-zinc-400"
+                  aria-hidden="true"
+                >
+                  ▾
+                </span>
+              </label>
             </div>
 
             {scope === 'CO' && (
@@ -544,6 +564,9 @@ export function App() {
         staticEnabled={player.staticEnabled}
         isFavorite={player.currentStation ? favoriteIds.has(player.currentStation.id) : false}
         canNavigate={navPool.length > 0}
+        sleepTimerMinutes={sleepTimer.selectedMinutes}
+        sleepTimerRemaining={sleepTimer.formattedRemaining}
+        onSelectSleepTimer={sleepTimer.setTimer}
         onTogglePlayPause={player.togglePlayPause}
         onPrev={() => handleStepStation(-1)}
         onNext={() => handleStepStation(1)}

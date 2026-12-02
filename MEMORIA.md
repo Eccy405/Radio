@@ -49,6 +49,7 @@
    - Claves en `localStorage`:
      - `nexo-fm:favorites` (`RadioStation[]`)
      - `nexo-fm:recent` (`RadioStation[]`, máximo 20)
+     - `nexo-fm:last-station` (`RadioStation`, restaurada en estado `'paused'` sin autoplay)
      - `nexo-fm:volume` (`number` entre `0` y `1`)
      - `nexo-fm:static-sfx` (`'true' | 'false'`)
    - Exportación/importación `.json` con esquema `{ app: 'nexo-fm', version: 1, exportedAt, favorites }` y validación estricta de cada registro (revalida HTTPS y bloquea `.m3u`/`.pls`).
@@ -56,10 +57,16 @@
    - Estética oscura (`#09090b` / `#121216`) con acentos neón cian/fucsia.
    - `StationBadge.tsx` genera avatares deterministas con hash FNV-1a (detecta frecuencias FM como `99.9` en el nombre o usa iniciales).
    - Atajos globales (`Espacio`, `ArrowLeft`, `ArrowRight`, `M`) que se desactivan cuando el foco está en `INPUT`, `TEXTAREA`, `SELECT` o `contentEditable`.
-7. **Verificación y hallazgos importantes:**
+7. **Verificación inicial y hallazgos (v1.0):**
    - `npm run typecheck` (`tsc -b --noEmit`) **pasó con 0 errores**.
-   - Se detectó y corrigió que `tailwindcss` y `@tailwindcss/vite` figuraban como `extraneous` en `node_modules` sin estar declarados en `package.json`; se agregaron explícitamente a `devDependencies` para garantizar instalaciones limpias en cualquier máquina.
-   - **Bloqueo conocido del entorno Windows:** al correr `npm run build` (`vite build`), Windows Smart App Control / WDAC bloqueó `node_modules/@rollup/rollup-win32-x64-msvc/rollup.win32-x64-msvc.node` con `ERR_DLOPEN_FAILED`. No es un error del código ni de TypeScript.
+   - Se detectó y corrigió que `tailwindcss` y `@tailwindcss/vite` figuraban como `extraneous` en `node_modules` sin estar declarados en `package.json`; se agregaron explícitamente a `devDependencies`.
+   - Se detectó bloqueo de Windows App Control (WDAC) sobre `rollup.win32-x64-msvc.node`.
+8. **Resolución de Rollup en Windows y mejoras v1.1:**
+   - Se verificó `rollup@4.69.3` (con `vite@6.4.6`) en `package-lock.json` y se configuró `"overrides": { "rollup": "npm:@rollup/wasm-node@4.69.3" }` en `package.json`, alineando rangos de `devDependencies` con el lockfile.
+   - Tras reinstalación limpia (`node_modules` + `package-lock.json`), tanto `npm run typecheck` como `npm run build` (`vite build`) compilaron con éxito en ~2.3s sin errores `ERR_DLOPEN_FAILED`.
+   - **Selector rápido de país:** `RegionScope` ampliado a `'GLOBAL' | 'CO' | 'ES' | 'MX' | 'AR' | 'US' | 'JP'` en `src/types/radio.ts`, propagado en `src/services/radioBrowser.ts` y expuesto como `<select>` compacto en el explorador (`src/App.tsx`), manteniendo `CO` por defecto y sus filtros regionales.
+   - **Sleep Timer (Temporizador de apagado):** creado hook modular `src/hooks/useSleepTimer.ts` (opciones `15`, `30`, `60` min y `Off`) con cuenta regresiva `MM:SS` en `src/components/PlayerConsole.tsx` que invoca `player.pause()` automáticamente al expirar.
+   - **Recuperación de última emisora:** `src/hooks/useRadioPlayer.ts` guarda la última emisora en `localStorage` bajo `nexo-fm:last-station` y la restaura al recargar validando nuevamente `https://` y sanitización, cargándola en estado `'paused'` (sin autoplay invasivo).
 
 ---
 
@@ -76,7 +83,8 @@ Definidos en `src/types/radio.ts`:
   - `codec: string`, `bitrate: number`, `clicks: number`, `votes: number`, `language: string`
 - **`PlaybackStatus`:** `'idle' | 'connecting' | 'playing' | 'paused' | 'error'`
 - **`VisualizerMode`:** `'idle' | 'realtime' | 'reactive'`
-- **`RegionScope`:** `'CO' | 'GLOBAL'`
+- **`RegionScope`:** `'GLOBAL' | 'CO' | 'ES' | 'MX' | 'AR' | 'US' | 'JP'`
+- **`SleepTimerMinutes`:** `0 | 15 | 30 | 60`
 - **`FavoritesBackupPayload`:** `{ app: 'nexo-fm', version: 1, exportedAt: string, favorites: RadioStation[] }`
 
 ---
@@ -93,8 +101,9 @@ Definidos en `src/types/radio.ts`:
 
 ## 5. Próximos pasos sugeridos (Backlog)
 
+- [x] Resolver bloqueo de Rollup en Windows con `@rollup/wasm-node` y verificar `npm run build`.
+- [x] Añadir selector rápido de país (CO, Global, ES, MX, AR, US, JP).
+- [x] Agregar Sleep Timer (15, 30, 60 min, Off) y recuperación de última emisora sin autoplay.
 - [ ] Hacer `git push -u origin main` para publicar el repositorio en GitHub.
-- [ ] Probar `npm run dev` en un entorno sin bloqueo WDAC sobre `rollup-win32-x64-msvc.node` y validar reproducción real de emisoras de Medellín / Colombia.
-- [ ] (Opcional) Añadir tests unitarios con Vitest para `sanitizeStation`, `filterStationsLocally` y `parseAndValidateFavoritesJson`.
-- [ ] (Opcional) Agregar soporte para temporizador de apagado (*Sleep Timer*) y modo compacto/mini-reproductor.
-- [ ] (Opcional) Configurar GitHub Actions (`.github/workflows/ci.yml`) para ejecutar `npm run typecheck` y `npm run build` en Linux (evitando el bloqueo local de Windows).
+- [ ] (Opcional) Añadir tests unitarios con Vitest para `sanitizeStation`, `parseAndValidateFavoritesJson` y `useSleepTimer`.
+- [ ] (Opcional) Configurar GitHub Actions (`.github/workflows/ci.yml`) para ejecutar `npm run typecheck` y `npm run build` en cada push.

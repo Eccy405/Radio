@@ -268,8 +268,10 @@ export async function searchStations(
   const normTag = normalizeText(tag);
   const apiTag = normTag ? (TAG_SYNONYMS[normTag]?.[0] ?? normTag) : undefined;
 
+  const countrycode = scope === 'GLOBAL' ? undefined : scope;
+
   const baseParams = buildSearchParams({
-    countrycode: scope === 'CO' ? 'CO' : undefined,
+    countrycode,
     name: trimmedQuery || undefined,
     tag: !trimmedQuery && apiTag ? apiTag : undefined,
   });
@@ -295,7 +297,7 @@ export async function searchStations(
 
   if (trimmedQuery && !apiTag) {
     const tagQueryParams = buildSearchParams({
-      countrycode: scope === 'CO' ? 'CO' : undefined,
+      countrycode,
       tag: normalizeText(trimmedQuery),
     });
     requests.push(
