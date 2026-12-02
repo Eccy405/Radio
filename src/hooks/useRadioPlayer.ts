@@ -267,46 +267,70 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       attemptId: number,
       onErrorFallback?: () => void
     ) => {
-      let liveConfirmed = false;
+      let hasRecordedPlay = false;
+      let startTime: number | null = null;
       let baselineTime = 0;
+      let waitingBaselineTime: number | null = null;
 
-      const confirmLive = () => {
-        if (attemptIdRef.current !== attemptId || liveConfirmed) return;
-        liveConfirmed = true;
+      const enterPlayingState = (verifyProgress: boolean) => {
+        if (attemptIdRef.current !== attemptId) return;
+        waitingBaselineTime = null;
         baselineTime = audio.currentTime;
         clearConnectionTimer();
         setStatus('playing');
         setErrorMessage(null);
         setVisualizerMode(engine === 'cors' && analyserRef.current ? 'realtime' : 'reactive');
-        onStationPlayedRef.current?.(station);
 
-        // Verificar que currentTime realmente avance tras entrar en playing
+        if (!hasRecordedPlay) {
+          hasRecordedPlay = true;
+          onStationPlayedRef.current?.(station);
+        }
+
         clearWatchdog();
-        watchdogRef.current = window.setTimeout(() => {
-          if (attemptIdRef.current !== attemptId || statusRef.current !== 'playing') return;
-          const advanced = audio.currentTime > baselineTime + 0.1;
-          if (!advanced || audio.readyState < 3) {
-            failAttempt(attemptId, 'Stream sin audio o incompatible.');
-          }
-        }, PLAYBACK_VERIFY_MS);
+        if (verifyProgress) {
+          // Verificar que currentTime realmente avance (sin exigir readyState >= 3 para compatibilidad AAC+)
+          watchdogRef.current = window.setTimeout(() => {
+            if (attemptIdRef.current !== attemptId || statusRef.current !== 'playing') return;
+            if (audio.paused) return;
+            const advanced = audio.currentTime > baselineTime + 0.1;
+            if (!advanced) {
+              failAttempt(attemptId, 'Stream sin audio o incompatible.');
+            }
+          }, PLAYBACK_VERIFY_MS);
+        }
       };
 
       audio.onplaying = () => {
-        if (attemptIdRef.current !== attemptId) return;
-        if (audio.readyState >= 3) {
-          confirmLive();
+        if (attemptIdRef.current !== attemptId || audio.paused) return;
+        if (startTime === null) {
+          startTime = audio.currentTime;
+        }
+        const alreadyAdvanced = audio.currentTime > startTime + 0.15;
+        if (statusRef.current !== 'playing') {
+          enterPlayingState(!alreadyAdvanced);
+        } else if (alreadyAdvanced) {
+          clearWatchdog();
         }
       };
 
       audio.ontimeupdate = () => {
-        if (attemptIdRef.current !== attemptId) return;
-        if (!liveConfirmed) {
-          if (audio.readyState >= 3 && audio.currentTime > 0.05) {
-            confirmLive();
-          }
-          return;
+        if (attemptIdRef.current !== attemptId || audio.paused) return;
+        if (startTime === null) {
+          startTime = audio.currentTime;
         }
-        if (watchdogRef.current !== null && audio.currentTime > baselineTime + 0.25) {
+
+        if (statusRef.current === 'connecting') {
+          if (waitingBaselineTime !== null && audio.currentTime > waitingBaselineTime + 0.1) {
+            enterPlayingState(false);
+            return;
+          }
+          if (audio.currentTime > startTime + 0.15) {
+            enterPlayingState(false);
+            return;
+          }
+        }
+
+        if (watchdogRef.current !== null && audio.currentTime > baselineTime + 0.15) {
           clearWatchdog();
         }
       };
@@ -314,6 +338,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       audio.onwaiting = () => {
         if (attemptIdRef.current !== attemptId) return;
         if (statusRef.current === 'playing') {
+          waitingBaselineTime = audio.currentTime;
           setStatus('connecting');
         }
       };

@@ -95,6 +95,9 @@
     - Definidos `SpecificCountryCode` y `RegionOption` en `src/types/radio.ts`, y exportado `COUNTRY_REGIONS` en `src/services/radioBrowser.ts` con ciudades y alias normalizados (sin tildes ni mayúsculas) para `CO`, `ES`, `MX`, `AR`, `US` y `JP`.
     - `searchStations()` extiende las búsquedas por región, caché TTL de 5 min y paginación (`offset`) a cualquier país específico (`scope !== 'GLOBAL'`).
     - En `src/App.tsx`, la fila `REGIÓN:` se muestra dinámicamente para todo país seleccionado (oculta en `GLOBAL`) y resetea automáticamente la región a `Todas` al cambiar de país.
+15. **Corrección de transición a `playing` en streams `AAC+` (`src/hooks/useRadioPlayer.ts`):**
+    - Eliminada la exigencia de `readyState >= 3` (que bloqueaba streams `AAC+` en vivo que oscilan en `readyState === 2`).
+    - `ontimeupdate` garantiza la transición de `connecting` a `playing` (y cancela el timeout de conexión) en cuanto `!audio.paused && audio.currentTime > startTime + 0.15`, y restaura `playing` automáticamente tras microcortes de `waiting`, manteniendo el watchdog anti-falsos "En vivo" basado en el avance real de `currentTime`.
 
 ---
 
