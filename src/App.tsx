@@ -358,7 +358,7 @@ export function App() {
         aria-hidden="true"
       />
 
-      <header className="z-20 border-b border-white/[0.07] bg-[#09090b]/85 backdrop-blur-xl md:sticky md:top-0">
+      <header className="z-20 border-b border-white/[0.07] bg-[#09090b]/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl md:sticky md:top-0">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5">
           <div className="flex items-center gap-3">
             <img

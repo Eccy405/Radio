@@ -11,6 +11,8 @@ import { getSharedAudioContext, playTuningStatic } from '../utils/radioStatic';
 const CONNECTION_TIMEOUT_MS = 8000;
 const PLAYBACK_VERIFY_MS = 3500;
 const CORS_PROBE_TIMEOUT_MS = 450;
+const MAX_AUTO_RECONNECTS = 2;
+const RECONNECT_BASE_DELAY_MS = 1600;
 
 const VOLUME_STORAGE_KEY = 'black-dragon-fm:volume';
 const STATIC_STORAGE_KEY = 'black-dragon-fm:static-sfx';
@@ -140,6 +142,13 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
   const attemptIdRef = useRef<number>(0);
   const timeoutRef = useRef<number | null>(null);
   const watchdogRef = useRef<number | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const reconnectAttemptsRef = useRef<number>(0);
+  const shouldAutoPlayRef = useRef<boolean>(false);
+  const hadPlayedInSessionRef = useRef<boolean>(false);
+  const tuneStationRef = useRef<
+    ((station: RadioStation, opts?: { isAutoReconnect?: boolean }) => Promise<void>) | null
+  >(null);
   const currentStationRef = useRef<RadioStation | null>(null);
   const statusRef = useRef<PlaybackStatus>('idle');
   const volumeRef = useRef<number>(volume);
@@ -190,6 +199,13 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     }
   }, []);
 
+  const clearReconnectTimer = useCallback(() => {
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+  }, []);
+
   const destroyHls = useCallback(() => {
     if (hlsRef.current) {
       hlsRef.current.destroy();
@@ -214,20 +230,54 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       if (attemptIdRef.current !== attemptId) return;
       clearConnectionTimer();
       clearWatchdog();
+      clearReconnectTimer();
       destroyHls();
       stopAudioElement(plainAudioRef.current);
       stopAudioElement(corsAudioRef.current);
+
+      const station = currentStationRef.current;
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+      // Si se perdió la red temporalmente mientras el usuario quería escuchar, esperar evento 'online'
+      if (shouldAutoPlayRef.current && station && isOffline) {
+        setStatus('connecting');
+        setVisualizerMode('idle');
+        setErrorMessage(null);
+        return;
+      }
+
+      // Reconexión automática (máximo 2 intentos) si el stream ya había sonado o hubo corte de red móvil
+      if (
+        shouldAutoPlayRef.current &&
+        station &&
+        hadPlayedInSessionRef.current &&
+        reconnectAttemptsRef.current < MAX_AUTO_RECONNECTS
+      ) {
+        reconnectAttemptsRef.current += 1;
+        const delayMs = RECONNECT_BASE_DELAY_MS * reconnectAttemptsRef.current;
+        setStatus('connecting');
+        setVisualizerMode('idle');
+        setErrorMessage(null);
+        reconnectTimerRef.current = window.setTimeout(() => {
+          if (!shouldAutoPlayRef.current || !currentStationRef.current) return;
+          void tuneStationRef.current?.(currentStationRef.current, { isAutoReconnect: true });
+        }, delayMs);
+        return;
+      }
+
       setStatus('error');
       setVisualizerMode('idle');
       setErrorMessage(message);
     },
-    [clearConnectionTimer, clearWatchdog, destroyHls, stopAudioElement]
+    [clearConnectionTimer, clearReconnectTimer, clearWatchdog, destroyHls, stopAudioElement]
   );
 
   const ensureAudioElements = useCallback(() => {
     if (!plainAudioRef.current) {
       const plain = new Audio();
       plain.preload = 'none';
+      plain.setAttribute('playsinline', 'true');
+      (plain as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
       plain.volume = isMutedRef.current ? 0 : volumeRef.current;
       plainAudioRef.current = plain;
     }
@@ -235,6 +285,8 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       const cors = new Audio();
       cors.crossOrigin = 'anonymous';
       cors.preload = 'none';
+      cors.setAttribute('playsinline', 'true');
+      (cors as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
       cors.volume = isMutedRef.current ? 0 : volumeRef.current;
       corsAudioRef.current = cors;
     }
@@ -276,7 +328,10 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
         if (attemptIdRef.current !== attemptId) return;
         waitingBaselineTime = null;
         baselineTime = audio.currentTime;
+        hadPlayedInSessionRef.current = true;
+        reconnectAttemptsRef.current = 0;
         clearConnectionTimer();
+        clearReconnectTimer();
         setStatus('playing');
         setErrorMessage(null);
         setVisualizerMode(engine === 'cors' && analyserRef.current ? 'realtime' : 'reactive');
@@ -361,7 +416,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
         failAttempt(attemptId, 'Stream sin audio o incompatible.');
       };
     },
-    [clearConnectionTimer, clearWatchdog, failAttempt]
+    [clearConnectionTimer, clearReconnectTimer, clearWatchdog, failAttempt]
   );
 
   const startPlaybackOnEngine = useCallback(
@@ -492,13 +547,24 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
   );
 
   const tuneStation = useCallback(
-    async (station: RadioStation) => {
+    async (station: RadioStation, tuneOpts?: { isAutoReconnect?: boolean }) => {
+      const isAutoReconnect = tuneOpts?.isAutoReconnect === true;
       const attemptId = ++attemptIdRef.current;
+      shouldAutoPlayRef.current = true;
       clearConnectionTimer();
       clearWatchdog();
+      clearReconnectTimer();
       destroyHls();
 
-      if (staticEnabledRef.current && !isMutedRef.current) {
+      if (!isAutoReconnect) {
+        reconnectAttemptsRef.current = 0;
+        hadPlayedInSessionRef.current = false;
+      }
+
+      const isBackground =
+        typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+      if (!isAutoReconnect && !isBackground && staticEnabledRef.current && !isMutedRef.current) {
         playTuningStatic(volumeRef.current);
       }
 
@@ -526,6 +592,12 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
         }
       }
 
+      // En segundo plano (pantalla bloqueada / Bluetooth) usar siempre plainAudioRef sin AudioContext
+      if (isBackground) {
+        startPlaybackOnEngine(station, 'plain', attemptId, false);
+        return;
+      }
+
       const supportsCors = await probeCorsSupport(station.streamUrl);
       if (attemptIdRef.current !== attemptId) return;
 
@@ -537,6 +609,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     },
     [
       clearConnectionTimer,
+      clearReconnectTimer,
       clearWatchdog,
       destroyHls,
       ensureAudioElements,
@@ -547,10 +620,17 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     ]
   );
 
+  useEffect(() => {
+    tuneStationRef.current = tuneStation;
+  }, [tuneStation]);
+
   const pause = useCallback(() => {
     attemptIdRef.current++;
+    shouldAutoPlayRef.current = false;
+    reconnectAttemptsRef.current = 0;
     clearConnectionTimer();
     clearWatchdog();
+    clearReconnectTimer();
     destroyHls();
     plainAudioRef.current?.pause();
     corsAudioRef.current?.pause();
@@ -560,7 +640,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       setStatus('idle');
     }
     setVisualizerMode('idle');
-  }, [clearConnectionTimer, clearWatchdog, destroyHls]);
+  }, [clearConnectionTimer, clearReconnectTimer, clearWatchdog, destroyHls]);
 
   const togglePlayPause = useCallback(() => {
     const station = currentStationRef.current;
@@ -582,15 +662,19 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
 
   const stop = useCallback(() => {
     attemptIdRef.current++;
+    shouldAutoPlayRef.current = false;
+    reconnectAttemptsRef.current = 0;
+    hadPlayedInSessionRef.current = false;
     clearConnectionTimer();
     clearWatchdog();
+    clearReconnectTimer();
     destroyHls();
     stopAudioElement(plainAudioRef.current);
     stopAudioElement(corsAudioRef.current);
     setStatus('idle');
     setErrorMessage(null);
     setVisualizerMode('idle');
-  }, [clearConnectionTimer, clearWatchdog, destroyHls, stopAudioElement]);
+  }, [clearConnectionTimer, clearReconnectTimer, clearWatchdog, destroyHls, stopAudioElement]);
 
   const setVolume = useCallback((nextVolume: number) => {
     const clamped = Math.min(1, Math.max(0, nextVolume));
@@ -621,25 +705,54 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     });
   }, []);
 
+  // Metadatos nativos de pantalla bloqueada y notificación (solo íconos locales del mismo origen)
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
 
-    if (currentStation) {
-      const location = [currentStation.state, currentStation.country].filter(Boolean).join(', ');
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: currentStation.name,
-        artist: location || currentStation.tags.slice(0, 2).join(' · ') || 'Radio en vivo',
-        album: 'Black Dragon FM',
-      });
-    } else {
-      navigator.mediaSession.metadata = null;
+    try {
+      if (currentStation) {
+        const location = [currentStation.state, currentStation.country].filter(Boolean).join(', ');
+        const origin = typeof window !== 'undefined' ? window.location.origin : '';
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: currentStation.name,
+          artist: location || 'Black Dragon FM',
+          album: 'Black Dragon FM · En vivo',
+          artwork: origin
+            ? [
+                {
+                  src: `${origin}/black-dragon-icon-192.png`,
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+                {
+                  src: `${origin}/black-dragon-icon-maskable-512.png`,
+                  sizes: '512x512',
+                  type: 'image/png',
+                },
+                {
+                  src: `${origin}/black-dragon-icon.png`,
+                  sizes: '512x512',
+                  type: 'image/png',
+                },
+              ]
+            : [],
+        });
+      } else {
+        navigator.mediaSession.metadata = null;
+      }
+    } catch {
+      // Ignorar si el navegador no soporta MediaMetadata
     }
   }, [currentStation]);
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
-    navigator.mediaSession.playbackState =
-      status === 'playing' ? 'playing' : status === 'paused' ? 'paused' : 'none';
+    try {
+      navigator.mediaSession.playbackState =
+        status === 'playing' ? 'playing' : status === 'paused' ? 'paused' : 'none';
+    } catch {
+      // Ignorar si playbackState es de solo lectura
+    }
   }, [status]);
 
   useEffect(() => {
@@ -671,15 +784,50 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     };
   }, [pause, stop, tuneStation]);
 
+  // Recuperar AudioContext al volver a primer plano y reconectar ante cambios de red móvil (Wi-Fi <-> datos)
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (statusRef.current === 'playing') {
+        const ctx = getSharedAudioContext();
+        if (ctx && ctx.state === 'suspended') {
+          void ctx.resume().catch(() => {});
+        }
+      }
+    };
+
+    const handleOnline = () => {
+      if (!shouldAutoPlayRef.current || !currentStationRef.current) return;
+      if (statusRef.current === 'error' || statusRef.current === 'connecting') {
+        clearReconnectTimer();
+        reconnectAttemptsRef.current = 0;
+        reconnectTimerRef.current = window.setTimeout(() => {
+          if (!shouldAutoPlayRef.current || !currentStationRef.current) return;
+          void tuneStationRef.current?.(currentStationRef.current, { isAutoReconnect: true });
+        }, 900);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [clearReconnectTimer]);
+
   useEffect(() => {
     return () => {
       clearConnectionTimer();
       clearWatchdog();
+      clearReconnectTimer();
       destroyHls();
       stopAudioElement(plainAudioRef.current);
       stopAudioElement(corsAudioRef.current);
     };
-  }, [clearConnectionTimer, clearWatchdog, destroyHls, stopAudioElement]);
+  }, [clearConnectionTimer, clearReconnectTimer, clearWatchdog, destroyHls, stopAudioElement]);
 
   return {
     currentStation,

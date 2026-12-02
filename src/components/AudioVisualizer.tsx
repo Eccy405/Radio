@@ -30,8 +30,21 @@ export function AudioVisualizer({
 
     let rafId = 0;
     let silentFrames = 0;
+    let isPageHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
     const smoothed = new Float32Array(BAR_COUNT);
     let freqData: Uint8Array<ArrayBuffer> | null = null;
+
+    const scheduleFrame = () => {
+      if (isPageHidden || rafId !== 0) return;
+      rafId = window.requestAnimationFrame(draw);
+    };
+
+    const cancelFrame = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
@@ -42,6 +55,8 @@ export function AudioVisualizer({
     };
 
     const draw = (time: number) => {
+      rafId = 0;
+      if (isPageHidden) return;
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
       ctx.clearRect(0, 0, width, height);
@@ -65,7 +80,7 @@ export function AudioVisualizer({
 
         ctx.fillStyle = grad;
         ctx.fillRect(scanX - 45, height * 0.45, 90, 3);
-        rafId = window.requestAnimationFrame(draw);
+        scheduleFrame();
         return;
       }
 
@@ -103,7 +118,7 @@ export function AudioVisualizer({
         }
 
         if (stillDecaying) {
-          rafId = window.requestAnimationFrame(draw);
+          scheduleFrame();
         }
         return;
       }
@@ -164,25 +179,38 @@ export function AudioVisualizer({
         ctx.fill();
       }
 
-      rafId = window.requestAnimationFrame(draw);
+      scheduleFrame();
     };
 
     const handleResize = () => {
       resize();
-      if (status !== 'playing' && status !== 'connecting') {
+      if (!isPageHidden && status !== 'playing' && status !== 'connecting') {
         draw(performance.now());
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      isPageHidden = document.visibilityState === 'hidden';
+      if (isPageHidden) {
+        cancelFrame();
+      } else {
+        scheduleFrame();
       }
     };
 
     resize();
     const observer = new ResizeObserver(handleResize);
     observer.observe(canvas);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    rafId = window.requestAnimationFrame(draw);
+    if (!isPageHidden) {
+      scheduleFrame();
+    }
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      cancelFrame();
       observer.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [analyserRef, hasStation, isMuted, mode, status, volume]);
 

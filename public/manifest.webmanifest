@@ -1,21 +1,34 @@
 {
+  "id": "/",
   "name": "Black Dragon FM",
   "short_name": "Black Dragon",
   "description": "Black Dragon FM — Reproductor de radio online minimalista, ultrarrápido y privado sin anuncios ni rastreadores.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "any",
+  "orientation": "portrait-primary",
   "background_color": "#09090b",
   "theme_color": "#09090b",
   "lang": "es",
   "categories": ["music", "entertainment"],
   "icons": [
     {
+      "src": "/black-dragon-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
       "src": "/black-dragon-icon.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/black-dragon-icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

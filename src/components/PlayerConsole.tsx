@@ -103,7 +103,7 @@ export function PlayerConsole({
 
   return (
     <footer
-      className={`fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#0c0c10]/95 backdrop-blur-xl ${
+      className={`fixed inset-x-0 bottom-0 z-40 select-none touch-manipulation border-t border-white/10 bg-[#0c0c10]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl ${
         hiddenOnMobile ? 'hidden md:block' : 'block'
       }`}
     >
