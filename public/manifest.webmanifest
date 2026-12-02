@@ -12,9 +12,9 @@
   "categories": ["music", "entertainment"],
   "icons": [
     {
-      "src": "/black-dragon-icon.jpg.jpg",
-      "sizes": "any",
-      "type": "image/jpeg",
+      "src": "/black-dragon-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any"
     }
   ]

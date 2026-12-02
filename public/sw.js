@@ -1,10 +1,17 @@
 // Black Dragon FM — Service Worker minimalista (solo mismo origen)
 // REGLA ESTRICTA: Nunca interceptar ni cachear peticiones externas (ni streams de audio ni Radio Browser API).
 
-const SHELL_CACHE = 'black-dragon-fm-static-v2';
+const SHELL_CACHE = 'black-dragon-fm-static-v3';
+const PRECACHE_ASSETS = ['/black-dragon-icon.png'];
 
-self.addEventListener('install', () => {
-  self.skipWaiting();
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(SHELL_CACHE)
+      .then((cache) => cache.addAll(PRECACHE_ASSETS))
+      .catch(() => {})
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (event) => {
