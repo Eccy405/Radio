@@ -21,6 +21,7 @@ import { useRadioPlayer } from './hooks/useRadioPlayer';
 import { useSleepTimer } from './hooks/useSleepTimer';
 import {
   clearStationsCache,
+  countCountryWideMatches,
   COUNTRY_REGIONS,
   getPageSizeForScope,
   searchStations,
@@ -337,6 +338,19 @@ export function App() {
   const hasActiveFilters = Boolean(searchInput.trim() || region || tag);
   const activeFilterCount = (region ? 1 : 0) + (tag ? 1 : 0);
 
+  const canSuggestCountryWide =
+    !isLoading &&
+    !fetchError &&
+    stations.length === 0 &&
+    scope !== 'GLOBAL' &&
+    Boolean(searchInput.trim()) &&
+    Boolean(region || tag);
+
+  const countryWideMatches = useMemo(() => {
+    if (!canSuggestCountryWide) return 0;
+    return countCountryWideMatches(scope, debouncedQuery || searchInput);
+  }, [canSuggestCountryWide, debouncedQuery, scope, searchInput]);
+
   return (
     <div className="min-h-screen bg-[#09090b] text-zinc-100">
       <div
@@ -649,7 +663,20 @@ export function App() {
               <p className="mt-1 text-xs text-zinc-500">
                 Prueba otra ciudad, cambia de género o amplía la búsqueda a modo Global.
               </p>
-              <div className="mt-4 flex justify-center gap-2">
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {canSuggestCountryWide && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRegion('');
+                      setTag('');
+                    }}
+                    className="rounded-xl bg-cyan-500/20 px-4 py-2 text-xs font-semibold text-cyan-200 ring-1 ring-cyan-400/40 transition hover:bg-cyan-500/30"
+                  >
+                    Buscar «{searchInput.trim()}» en todo {activeCountryLabel}
+                    {countryWideMatches > 0 ? ` (${countryWideMatches})` : ''}
+                  </button>
+                )}
                 {hasActiveFilters && (
                   <button
                     type="button"
@@ -658,16 +685,16 @@ export function App() {
                       setRegion('');
                       setTag('');
                     }}
-                    className="rounded-xl bg-white/10 px-3.5 py-2 text-xs font-medium text-white hover:bg-white/15"
+                    className="rounded-xl bg-white/10 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-white/15"
                   >
                     Ver todas
                   </button>
                 )}
-                {scope === 'CO' && (
+                {scope !== 'GLOBAL' && (
                   <button
                     type="button"
                     onClick={() => handleScopeChange('GLOBAL')}
-                    className="rounded-xl bg-fuchsia-500/20 px-3.5 py-2 text-xs font-medium text-fuchsia-200 ring-1 ring-fuchsia-400/30 hover:bg-fuchsia-500/30"
+                    className="rounded-xl bg-fuchsia-500/20 px-3.5 py-2 text-xs font-medium text-fuchsia-200 ring-1 ring-fuchsia-400/30 transition hover:bg-fuchsia-500/30"
                   >
                     Buscar en Global
                   </button>

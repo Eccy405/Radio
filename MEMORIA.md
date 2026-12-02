@@ -108,6 +108,9 @@
     - Creado `src/utils/stationSearch.ts` con normalización sin tildes/puntuación/comas (`104,9` -> `104.9`), extracción de frecuencias FM/AM, distancia de Levenshtein acotada (1 error en 4–6 letras, 2 errores en 7+ letras) y ranking por relevancia (frecuencia/nombre exacto > prefijo > parcial > difusa > popularidad).
     - En `src/services/radioBrowser.ts`, ampliado el catálogo por país específico a `limit=300` (`COUNTRY_CATALOG_LIMIT`) cacheado en memoria durante 5 minutos (`countryCatalogCache`), combinando con búsqueda remota normalizada cuando es necesario y manteniendo sanitización estricta HTTPS.
     - En `src/App.tsx` y `src/components/PlayerConsole.tsx`: buscador `type="text"` sin doble `x`, sticky compacto arriba en móvil (`< md`), filtros `REGIÓN` / `GÉNERO` / país colapsables tras botón **"Filtros"** con badge contador que se pliega automáticamente al enfocar el buscador, y ocultamiento temporal de `PlayerConsole` en móvil cuando el buscador tiene foco o el teclado virtual reduce `visualViewport`.
+19. **Sugerencia de búsqueda en todo el país en estado vacío:**
+    - Añadido `countCountryWideMatches(scope, query)` en `src/services/radioBrowser.ts` sobre `countryCatalogCache` (0 llamadas extra a la API).
+    - En `src/App.tsx`, cuando una búsqueda con filtro de región o género activo devuelve `0` emisoras, muestra el botón principal **"Buscar «[query]» en todo [País] (N)"** que limpia únicamente `region` y `tag` conservando el texto buscado, manteniendo **Ver todas** y **Buscar en Global** como acciones secundarias.
 
 ---
 

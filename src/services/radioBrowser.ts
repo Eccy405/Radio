@@ -56,6 +56,17 @@ export function clearStationsCache(): void {
 }
 
 /**
+ * Calcula cuántas coincidencias existen para una búsqueda en todo el catálogo ya cacheado
+ * del país activo (sin filtros de región ni género).
+ */
+export function countCountryWideMatches(scope: RegionScope, query: string): number {
+  if (scope === 'GLOBAL' || !query.trim()) return 0;
+  const cached = countryCatalogCache.get(`${scope}|0`);
+  if (!cached || cached.expiresAt <= Date.now()) return 0;
+  return rankStationsByQuery(cached.stations, query).length;
+}
+
+/**
  * Normaliza texto para búsquedas insensibles a tildes y mayúsculas.
  */
 export function normalizeText(value: string): string {
