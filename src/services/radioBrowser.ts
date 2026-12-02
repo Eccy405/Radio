@@ -11,8 +11,31 @@ export const RADIO_BROWSER_NODES = [
 ] as const;
 
 const REQUEST_TIMEOUT_MS = 6500;
+export const STATIONS_PAGE_SIZE = 60;
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
 
 let preferredNodeIndex = 0;
+
+interface SearchCacheEntry {
+  expiresAt: number;
+  result: SearchStationsResult;
+}
+
+const searchCache = new Map<string, SearchCacheEntry>();
+
+function buildCacheKey(filters: StationSearchFilters): string {
+  return [
+    filters.scope,
+    normalizeText(filters.query),
+    normalizeText(filters.region),
+    normalizeText(filters.tag),
+    String(Math.max(0, filters.offset ?? 0)),
+  ].join('|');
+}
+
+export function clearStationsCache(): void {
+  searchCache.clear();
+}
 
 /**
  * Normaliza texto para búsquedas insensibles a tildes y mayúsculas.
@@ -253,27 +276,40 @@ function deduplicateStations(stations: RadioStation[]): RadioStation[] {
 export interface SearchStationsResult {
   stations: RadioStation[];
   activeNode: string;
+  hasMore: boolean;
+  fromCache: boolean;
 }
 
 /**
- * Consulta emisoras verificadas en Radio Browser con fallback automático entre nodos
- * y sanitización estricta del lado cliente.
+ * Consulta emisoras verificadas en Radio Browser con fallback automático entre nodos,
+ * paginación por offset, caché en memoria (TTL 5 min) y sanitización estricta del lado cliente.
  */
 export async function searchStations(
   filters: StationSearchFilters,
   signal?: AbortSignal
 ): Promise<SearchStationsResult> {
+  const offset = Math.max(0, filters.offset ?? 0);
+  const cacheKey = buildCacheKey({ ...filters, offset });
+  const cached = searchCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { ...cached.result, fromCache: true };
+  }
+  if (cached) {
+    searchCache.delete(cacheKey);
+  }
+
   const { scope, query, region, tag } = filters;
   const trimmedQuery = query.trim();
   const normTag = normalizeText(tag);
   const apiTag = normTag ? (TAG_SYNONYMS[normTag]?.[0] ?? normTag) : undefined;
-
   const countrycode = scope === 'GLOBAL' ? undefined : scope;
+  const offsetStr = offset > 0 ? String(offset) : undefined;
 
   const baseParams = buildSearchParams({
     countrycode,
     name: trimmedQuery || undefined,
     tag: !trimmedQuery && apiTag ? apiTag : undefined,
+    offset: offsetStr,
   });
 
   const requests: Promise<{ data: RawRadioBrowserStation[]; node: string }>[] = [
@@ -284,10 +320,12 @@ export async function searchStations(
     const regionNameParams = buildSearchParams({
       countrycode: 'CO',
       name: region.trim(),
+      offset: offsetStr,
     });
     const regionStateParams = buildSearchParams({
       countrycode: 'CO',
       state: region.trim(),
+      offset: offsetStr,
     });
     requests.push(
       fetchFromRadioBrowser<RawRadioBrowserStation[]>('/stations/search', regionNameParams, signal),
@@ -299,6 +337,7 @@ export async function searchStations(
     const tagQueryParams = buildSearchParams({
       countrycode,
       tag: normalizeText(trimmedQuery),
+      offset: offsetStr,
     });
     requests.push(
       fetchFromRadioBrowser<RawRadioBrowserStation[]>('/stations/search', tagQueryParams, signal)
@@ -319,6 +358,9 @@ export async function searchStations(
   }
 
   const activeNode = fulfilled[0].value.node;
+  const hasMore = fulfilled.some(
+    (res) => Array.isArray(res.value.data) && res.value.data.length >= STATIONS_PAGE_SIZE
+  );
   const rawCombined = fulfilled.flatMap((res) =>
     Array.isArray(res.value.data) ? res.value.data : []
   );
@@ -335,8 +377,17 @@ export async function searchStations(
     .filter((station) => matchesQuery(station, trimmedQuery))
     .sort((a, b) => b.clicks - a.clicks);
 
-  return {
+  const result: SearchStationsResult = {
     stations: filtered,
     activeNode,
+    hasMore,
+    fromCache: false,
   };
+
+  searchCache.set(cacheKey, {
+    expiresAt: Date.now() + CACHE_TTL_MS,
+    result,
+  });
+
+  return result;
 }

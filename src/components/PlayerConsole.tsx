@@ -299,6 +299,7 @@ export function PlayerConsole({
               mode={visualizerMode}
               volume={volume}
               isMuted={isMuted}
+              hasStation={Boolean(station)}
             />
           </div>
 

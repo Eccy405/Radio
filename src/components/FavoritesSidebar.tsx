@@ -1,7 +1,11 @@
-import { Clock, Download, Heart, Trash2, Upload } from 'lucide-react';
+import { Clock, Download, Heart, Plus, Trash2, Upload, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { PlaybackStatus, RadioStation } from '../types/radio';
-import { exportFavoritesToJson, parseAndValidateFavoritesJson } from '../utils/favoritesSchema';
+import {
+  createCustomStation,
+  exportFavoritesToJson,
+  parseAndValidateFavoritesJson,
+} from '../utils/favoritesSchema';
 import { StationBadge } from './StationBadge';
 
 interface FavoritesSidebarProps {
@@ -13,6 +17,7 @@ interface FavoritesSidebarProps {
   onTabChange: (tab: 'favorites' | 'recent') => void;
   onSelectStation: (station: RadioStation) => void;
   onRemoveFavorite: (station: RadioStation) => void;
+  onAddCustomStation: (station: RadioStation) => void;
   onImportFavorites: (imported: RadioStation[]) => void;
   onClearRecent: () => void;
 }
@@ -26,11 +31,45 @@ export function FavoritesSidebar({
   onTabChange,
   onSelectStation,
   onRemoveFavorite,
+  onAddCustomStation,
   onImportFavorites,
   onClearRecent,
 }: FavoritesSidebarProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
+  const [showCustomForm, setShowCustomForm] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customUrl, setCustomUrl] = useState('');
+  const [customTag, setCustomTag] = useState('');
+
+  const handleCustomSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const result = createCustomStation({
+      name: customName,
+      streamUrl: customUrl,
+      tag: customTag,
+    });
+
+    if (!result.valid) {
+      setFeedback({ type: 'error', text: result.error });
+      return;
+    }
+
+    const alreadyExists = favorites.some(
+      (f) => f.streamUrl.toLowerCase() === result.station.streamUrl.toLowerCase()
+    );
+    if (alreadyExists) {
+      setFeedback({ type: 'error', text: 'Esa URL de stream ya está guardada en Favoritos.' });
+      return;
+    }
+
+    onAddCustomStation(result.station);
+    setCustomName('');
+    setCustomUrl('');
+    setCustomTag('');
+    setShowCustomForm(false);
+    setFeedback({ type: 'ok', text: `Añadida "${result.station.name}" a Favoritos.` });
+  };
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -92,33 +131,103 @@ export function FavoritesSidebar({
       </div>
 
       {activeTab === 'favorites' ? (
-        <div className="mt-3 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => exportFavoritesToJson(favorites)}
-            disabled={favorites.length === 0}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/[0.04] px-2.5 py-2 text-xs font-medium text-zinc-300 ring-1 ring-white/[0.07] transition hover:bg-white/[0.08] hover:text-white disabled:opacity-40"
-          >
-            <Download className="h-3.5 w-3.5 text-cyan-400" />
-            Exportar JSON
-          </button>
+        <div className="mt-3 space-y-2">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => exportFavoritesToJson(favorites)}
+              disabled={favorites.length === 0}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/[0.04] px-2.5 py-2 text-xs font-medium text-zinc-300 ring-1 ring-white/[0.07] transition hover:bg-white/[0.08] hover:text-white disabled:opacity-40"
+            >
+              <Download className="h-3.5 w-3.5 text-cyan-400" />
+              Exportar
+            </button>
 
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/[0.04] px-2.5 py-2 text-xs font-medium text-zinc-300 ring-1 ring-white/[0.07] transition hover:bg-white/[0.08] hover:text-white"
-          >
-            <Upload className="h-3.5 w-3.5 text-fuchsia-400" />
-            Importar JSON
-          </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/[0.04] px-2.5 py-2 text-xs font-medium text-zinc-300 ring-1 ring-white/[0.07] transition hover:bg-white/[0.08] hover:text-white"
+            >
+              <Upload className="h-3.5 w-3.5 text-fuchsia-400" />
+              Importar
+            </button>
 
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json,application/json"
-            onChange={handleFileChange}
-            className="hidden"
-          />
+            <button
+              type="button"
+              onClick={() => {
+                setShowCustomForm((prev) => !prev);
+                setFeedback(null);
+              }}
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ring-1 transition ${
+                showCustomForm
+                  ? 'bg-cyan-500/20 text-cyan-200 ring-cyan-400/40'
+                  : 'bg-white/[0.04] text-zinc-300 ring-white/[0.07] hover:bg-white/[0.08] hover:text-white'
+              }`}
+              aria-label="Añadir stream HTTPS personalizado"
+              title="Añadir stream HTTPS propio"
+            >
+              {showCustomForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+            </button>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+          </div>
+
+          {showCustomForm && (
+            <form
+              onSubmit={handleCustomSubmit}
+              className="space-y-2 rounded-xl border border-cyan-500/25 bg-[#09090b] p-3"
+            >
+              <p className="font-mono text-[10px] uppercase tracking-wider text-cyan-300">
+                Añadir stream HTTPS propio
+              </p>
+              <input
+                type="text"
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+                placeholder="Nombre (ej. Mi Radio Lo-Fi)"
+                maxLength={90}
+                required
+                className="w-full rounded-lg border border-white/10 bg-[#121216] px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-400/50 focus:outline-none"
+              />
+              <input
+                type="url"
+                value={customUrl}
+                onChange={(e) => setCustomUrl(e.target.value)}
+                placeholder="https://servidor.com/stream"
+                required
+                className="w-full rounded-lg border border-white/10 bg-[#121216] px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-400/50 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={customTag}
+                onChange={(e) => setCustomTag(e.target.value)}
+                placeholder="Etiqueta opcional (ej. electrónica)"
+                maxLength={28}
+                className="w-full rounded-lg border border-white/10 bg-[#121216] px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-400/50 focus:outline-none"
+              />
+              <div className="flex items-center justify-end gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowCustomForm(false)}
+                  className="rounded-lg px-2.5 py-1 text-[11px] text-zinc-400 hover:bg-white/5 hover:text-zinc-200"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-cyan-500/20 px-3 py-1 text-[11px] font-medium text-cyan-200 ring-1 ring-cyan-400/35 transition hover:bg-cyan-500/30"
+                >
+                  Guardar
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       ) : (
         recent.length > 0 && (
@@ -179,15 +288,24 @@ export function FavoritesSidebar({
                     isActive={isLive}
                   />
                   <div className="min-w-0 flex-1">
-                    <p
-                      className={`truncate text-xs font-medium ${
-                        isCurrent ? 'text-cyan-200' : 'text-zinc-200'
-                      }`}
-                    >
-                      {station.name}
-                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <p
+                        className={`truncate text-xs font-medium ${
+                          isCurrent ? 'text-cyan-200' : 'text-zinc-200'
+                        }`}
+                      >
+                        {station.name}
+                      </p>
+                      {(station.isCustom || station.id.startsWith('custom-')) && (
+                        <span className="shrink-0 rounded bg-cyan-500/15 px-1 py-0.5 font-mono text-[9px] uppercase tracking-wide text-cyan-300 ring-1 ring-cyan-400/25">
+                          Manual
+                        </span>
+                      )}
+                    </div>
                     <p className="truncate text-[11px] text-zinc-500">
-                      {[station.state, station.country].filter(Boolean).join(', ') || 'En vivo'}
+                      {[station.state, station.country].filter(Boolean).join(', ') ||
+                        station.tags[0] ||
+                        'En vivo'}
                     </p>
                   </div>
                 </button>

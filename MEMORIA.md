@@ -14,7 +14,7 @@
   - Rama principal: `main`
   - `user.name`: `Eccy405`
   - `user.email`: `estebancyepes.405@gmail.com`
-  - **Estado del push:** Los commits están creados localmente en `main`; falta ejecutar `git push -u origin main` (requiere autenticación del usuario en GitHub).
+  - **Estado del push:** Rama `main` vinculada con `origin/main` en GitHub. Los commits nuevos quedan listos para `git push`.
 
 ---
 
@@ -71,6 +71,12 @@
    - En `src/components/StationCard.tsx`, el overlay de Play/Pause sobre `StationBadge` usa `bg-zinc-950/90 backdrop-blur-xs` para evitar solapamiento visual con la frecuencia FM.
    - En `src/App.tsx`, la barra lateral `FavoritesSidebar` pasa a `self-start lg:sticky lg:top-6` en escritorio manteniendo `pb-44 md:pb-32` en `<main>` para despejar `PlayerConsole`.
    - En `src/components/PlayerConsole.tsx`, el botón de estática FM incorpora microetiqueta visible (`FX` en móvil y `Dial FX` en escritorio).
+10. **v1.2 — Fluidez, emisoras personalizadas, PWA ligera y blindaje CSP:**
+    - **Paginación y caché en memoria (`src/services/radioBrowser.ts`, `src/App.tsx`):** agregado `offset` en `StationSearchFilters` y botón **"Cargar más emisoras"** (deduplicando por `id` y `streamUrl`). Implementado caché en memoria `Map` con TTL de **5 minutos** por `(scope, query, region, tag, offset)`.
+    - **Emisora personalizada HTTPS (`src/utils/favoritesSchema.ts`, `src/components/FavoritesSidebar.tsx`):** añadido `createCustomStation()` reutilizando la validación estricta (`https://`, sin `.m3u`/`.pls`, texto plano) y formulario compacto en la barra lateral de Favoritos con etiqueta discreta `Manual` (`isCustom: true`).
+    - **Visualizador en reposo (`src/components/AudioVisualizer.tsx`):** en estado `paused`/`idle` (y especialmente con emisora cargada) dibuja barras mínimas tenues con perfil suave y se redibuja ante `ResizeObserver`, evitando un recuadro vacío.
+    - **Favicon SVG y PWA ligera (`public/favicon.svg`, `public/manifest.webmanifest`, `public/sw.js`, `index.html`, `src/main.tsx`, `src/vite-env.d.ts`):** ícono vectorial propio, manifiesto instalable y Service Worker minimalista (registrado solo en producción) que **nunca** intercepta ni cachea peticiones externas (ni streams de audio ni APIs de Radio Browser).
+    - **Blindaje estático (`public/_headers`):** política `Content-Security-Policy` estricta (`img-src 'self' data: blob:; object-src 'none'; media-src https: blob:; connect-src 'self' https://*.api.radio-browser.info https:;`) más `X-Content-Type-Options`, `Referrer-Policy` y `Permissions-Policy`.
 
 ---
 
@@ -84,7 +90,7 @@ Definidos en `src/types/radio.ts`:
   - `streamUrl: string` (proveniente de `url_resolved`, siempre `https://`)
   - `country: string`, `countryCode: string`, `state: string`
   - `tags: string[]` (máx. 6, minúsculas, sanitizadas)
-  - `codec: string`, `bitrate: number`, `clicks: number`, `votes: number`, `language: string`
+  - `codec: string`, `bitrate: number`, `clicks: number`, `votes: number`, `language: string`, `isCustom?: boolean`
 - **`PlaybackStatus`:** `'idle' | 'connecting' | 'playing' | 'paused' | 'error'`
 - **`VisualizerMode`:** `'idle' | 'realtime' | 'reactive'`
 - **`RegionScope`:** `'GLOBAL' | 'CO' | 'ES' | 'MX' | 'AR' | 'US' | 'JP'`

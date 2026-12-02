@@ -36,7 +36,63 @@ function validateStationRecord(record: unknown): RadioStation | null {
     clicks: typeof obj.clicks === 'number' && Number.isFinite(obj.clicks) ? Math.max(0, Math.round(obj.clicks)) : 0,
     votes: typeof obj.votes === 'number' && Number.isFinite(obj.votes) ? Math.max(0, Math.round(obj.votes)) : 0,
     language: sanitizePlainText(obj.language, 48),
+    ...(obj.isCustom === true || id.startsWith('custom-') ? { isCustom: true } : {}),
   };
+}
+
+export type CustomStationResult =
+  | { valid: true; station: RadioStation }
+  | { valid: false; error: string };
+
+/**
+ * Valida y construye una emisora personalizada aplicando exactamente las mismas reglas
+ * estrictas de seguridad (solo HTTPS, sin .m3u/.pls, texto plano sanitizado).
+ */
+export function createCustomStation(input: {
+  name: string;
+  streamUrl: string;
+  tag?: string;
+}): CustomStationResult {
+  const cleanName = sanitizePlainText(input.name, 90);
+  if (!cleanName) {
+    return { valid: false, error: 'Ingresa un nombre válido para la emisora.' };
+  }
+
+  const cleanUrl = input.streamUrl.trim();
+  if (!isValidSecureStreamUrl(cleanUrl)) {
+    return {
+      valid: false,
+      error: 'La URL debe empezar con https:// y no puede terminar en .m3u ni .pls.',
+    };
+  }
+
+  const cleanTag = sanitizePlainText(input.tag ?? '', 28).toLowerCase();
+  const uniquePart =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+  const candidate = validateStationRecord({
+    id: `custom-${uniquePart}`,
+    name: cleanName,
+    streamUrl: cleanUrl,
+    country: '',
+    countryCode: '',
+    state: 'Manual',
+    tags: cleanTag ? [cleanTag] : [],
+    codec: 'HTTPS',
+    bitrate: 0,
+    clicks: 0,
+    votes: 0,
+    language: '',
+    isCustom: true,
+  });
+
+  if (!candidate) {
+    return { valid: false, error: 'Los datos ingresados no superaron la validación de seguridad.' };
+  }
+
+  return { valid: true, station: candidate };
 }
 
 export function parseAndValidateFavoritesJson(rawText: string): ImportResult {

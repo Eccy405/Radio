@@ -7,21 +7,26 @@ Reproductor de radio online **minimalista, ultrarrápido y privado** que consume
 ## Características principales
 
 - **Sintonizador y explorador en vivo**
-  - Carga por defecto emisoras verificadas de **Colombia** (`countrycode=CO`) con cambio instantáneo a modo **Global**.
+  - Carga por defecto emisoras verificadas de **Colombia** (`countrycode=CO`) con selector rápido de país (**Colombia, Global / Todos, España, México, Argentina, Estados Unidos y Japón**).
   - Filtros rápidos por **región/ciudad** (Medellín, Antioquia, Bogotá, Cali, Barranquilla) buscando coincidencias insensibles a acentos en `state`, `name` y `tags`.
   - Filtros por **género/etiquetas** (Salsa, Rock, Electrónica, Noticias, Lo-Fi, Pop, Jazz, Reggaetón) y búsqueda en tiempo real con *debounce* (`320ms`).
+  - **Paginación con `offset`** (botón *"Cargar más emisoras"* sin duplicados) y **caché en memoria con TTL de 5 minutos** para cambios instantáneos entre filtros/países.
   - Botón **Sintonizar al azar** (Modo Exploración) para saltar a una emisora activa aleatoria.
 - **Consola nocturna moderna (estilo dial FM)**
-  - Controles de **Play/Pause**, emisora anterior/siguiente, volumen con silencio rápido (`Mute`) y barra fija inferior *mobile-first*.
+  - Controles de **Play/Pause**, emisora anterior/siguiente, volumen con silencio rápido (`Mute`), **Sleep Timer** (15, 30, 60 min y Off con cuenta regresiva) y barra fija inferior *mobile-first*.
+  - **Recuperación automática de la última emisora** al recargar (en estado `Pausado`, sin autoplay invasivo).
   - **Visualizador de audio en tiempo real** sobre `HTML5 Canvas`:
     - Usa `Web Audio API` (`AnalyserNode`) para renderizar espectro FFT real cuando el servidor del stream soporta CORS.
     - Si el stream no envía cabeceras CORS, reproduce el audio directamente **sin `crossOrigin` forzado** y activa una onda reactiva fluida para no bloquear jamás la reproducción.
-  - **Estática FM sintética opcional** al cambiar de emisora (generada con ruido blanco y filtro pasabanda en Web Audio API, sin archivos externos).
+    - En estado `Pausado` o en reposo dibuja barras mínimas tenues para mantener equilibrada la consola.
+  - **Estática FM sintética opcional (`Dial FX`)** al cambiar de emisora (generada con ruido blanco y filtro pasabanda en Web Audio API, sin archivos externos).
   - Integración con **`navigator.mediaSession`** para controles multimedia del sistema operativo (sin URLs externas de portadas).
   - Estados claros de conexión: `Conectando...` (con *timeout* de **8 segundos**), `En vivo`, `Pausado` y `Error de stream` con botones directos de **Reintentar** y **Siguiente emisora**.
-- **Gestión personal y respaldo local**
+- **Gestión personal, streams propios y PWA ligera**
   - **Favoritos**, **historial reciente** (hasta 20 emisoras) y preferencias de volumen/estática persistidos en `localStorage`.
+  - **Emisoras personalizadas HTTPS:** formulario compacto en Favoritos para agregar streams propios validados estrictamente (`https://`, sin `.m3u`/`.pls`) con etiqueta `Manual`.
   - **Exportar e importar favoritos en `.json`** con validación estricta de esquema, deduplicación y sanitización HTTPS.
+  - **PWA instalable ligera:** favicon vectorial SVG propio, `manifest.webmanifest` y Service Worker minimalista (`public/sw.js`) que nunca intercepta ni cachea peticiones externas ni streams de audio.
 
 ---
 
@@ -34,6 +39,7 @@ Nexo FM aplica controles estrictos en cada consulta a la API pública de **Radio
 3. **Sanitización en el cliente:** acepta únicamente streams cuya propiedad `url_resolved` comience con `https://`, tenga `ssl_error === 0` y no termine en listas `.m3u`, `.m3u8` o `.pls`.
 4. **Cero peticiones a terceros por favicons:** nunca renderiza URLs externas de `favicon` en etiquetas `<img>`. Cada emisora genera una insignia/dial FM local determinista en `StationBadge.tsx`.
 5. **Metadatos seguros:** nombre, ubicación y etiquetas se sanitizan y renderizan como texto plano sin inyección HTML.
+6. **Blindaje CSP para despliegue estático (`public/_headers`):** incluye `Content-Security-Policy` estricta que bloquea imágenes externas (`img-src 'self' data: blob:; object-src 'none';`), habilita streams HTTPS (`media-src https: blob:`) y consultas a Radio Browser (`connect-src 'self' https://*.api.radio-browser.info https:`).
 
 ---
 
@@ -123,7 +129,7 @@ npm run preview
 ```
 
 ### Nota sobre Windows (Control de aplicaciones / Smart App Control)
-Si al ejecutar `npm run dev` o `npm run build` en Windows aparece el error `ERR_DLOPEN_FAILED` bloqueando `node_modules/@rollup/rollup-win32-x64-msvc/rollup.win32-x64-msvc.node`, se debe a la política de Control de aplicaciones del sistema operativo que impide cargar binarios nativos `.node` sin firma de confianza en esa carpeta. Permitir la ruta del proyecto en la política o ejecutar el build en un entorno compatible (como WSL o CI) resuelve el bloqueo sin modificar el código fuente.
+El proyecto incluye en `package.json` un `override` oficial a `@rollup/wasm-node` (`"rollup": "npm:@rollup/wasm-node@4.69.3"`) para evitar la carga de binarios nativos `.node` bloqueados por Windows Smart App Control / WDAC, permitiendo compilar con `npm run build` sin errores `ERR_DLOPEN_FAILED`.
 
 ---
 

@@ -7,6 +7,7 @@ interface AudioVisualizerProps {
   mode: VisualizerMode;
   volume: number;
   isMuted: boolean;
+  hasStation?: boolean;
 }
 
 const BAR_COUNT = 28;
@@ -17,6 +18,7 @@ export function AudioVisualizer({
   mode,
   volume,
   isMuted,
+  hasStation = false,
 }: AudioVisualizerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -39,10 +41,6 @@ export function AudioVisualizer({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
-    resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(canvas);
-
     const draw = (time: number) => {
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
@@ -51,7 +49,7 @@ export function AudioVisualizer({
       const t = time * 0.001;
       const effectiveVol = isMuted ? 0.08 : Math.max(0.22, volume);
 
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, height - 2);
@@ -74,18 +72,37 @@ export function AudioVisualizer({
       if (status !== 'playing') {
         const gap = 3;
         const barWidth = Math.max(2, (width - gap * (BAR_COUNT - 1)) / BAR_COUNT);
-        ctx.fillStyle = status === 'error' ? 'rgba(244, 63, 94, 0.25)' : 'rgba(113, 113, 122, 0.25)';
 
+        if (status === 'error') {
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.28)';
+        } else if (hasStation) {
+          const idleGrad = ctx.createLinearGradient(0, height, width, 0);
+          idleGrad.addColorStop(0, 'rgba(34, 211, 238, 0.24)');
+          idleGrad.addColorStop(0.55, 'rgba(168, 85, 247, 0.22)');
+          idleGrad.addColorStop(1, 'rgba(236, 72, 153, 0.24)');
+          ctx.fillStyle = idleGrad;
+        } else {
+          ctx.fillStyle = 'rgba(113, 113, 122, 0.22)';
+        }
+
+        let stillDecaying = false;
         for (let i = 0; i < BAR_COUNT; i++) {
-          smoothed[i] *= 0.82;
-          const barH = Math.max(3, smoothed[i] * height);
+          const norm = i / (BAR_COUNT - 1);
+          const restingProfile = hasStation
+            ? 0.14 + Math.sin(norm * Math.PI) * 0.14 + Math.sin(i * 1.15) * 0.04
+            : 0.1;
+          smoothed[i] = smoothed[i] * 0.8 + restingProfile * 0.2;
+          if (Math.abs(smoothed[i] - restingProfile) > 0.006) {
+            stillDecaying = true;
+          }
+          const barH = Math.max(3, smoothed[i] * (height - 6));
           const x = i * (barWidth + gap);
           ctx.beginPath();
           ctx.roundRect(x, height - barH - 2, barWidth, barH, 2);
           ctx.fill();
         }
 
-        if (smoothed.some((v) => v > 0.01)) {
+        if (stillDecaying) {
           rafId = window.requestAnimationFrame(draw);
         }
         return;
@@ -150,13 +167,24 @@ export function AudioVisualizer({
       rafId = window.requestAnimationFrame(draw);
     };
 
+    const handleResize = () => {
+      resize();
+      if (status !== 'playing' && status !== 'connecting') {
+        draw(performance.now());
+      }
+    };
+
+    resize();
+    const observer = new ResizeObserver(handleResize);
+    observer.observe(canvas);
+
     rafId = window.requestAnimationFrame(draw);
 
     return () => {
       window.cancelAnimationFrame(rafId);
       observer.disconnect();
     };
-  }, [analyserRef, isMuted, mode, status, volume]);
+  }, [analyserRef, hasStation, isMuted, mode, status, volume]);
 
   return (
     <div className="relative h-10 w-full overflow-hidden rounded-lg bg-zinc-950/70 px-2 py-1 ring-1 ring-white/5">

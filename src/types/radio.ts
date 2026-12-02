@@ -29,6 +29,7 @@ export interface RadioStation {
   clicks: number;
   votes: number;
   language: string;
+  isCustom?: boolean;
 }
 
 export type RegionScope = 'GLOBAL' | 'CO' | 'ES' | 'MX' | 'AR' | 'US' | 'JP';
@@ -40,6 +41,7 @@ export interface StationSearchFilters {
   query: string;
   region: string;
   tag: string;
+  offset?: number;
 }
 
 export type PlaybackStatus = 'idle' | 'connecting' | 'playing' | 'paused' | 'error';

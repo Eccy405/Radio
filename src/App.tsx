@@ -2,6 +2,7 @@ import {
   Compass,
   Globe,
   Heart,
+  Loader2,
   MapPin,
   Radio,
   RefreshCw,
@@ -18,7 +19,11 @@ import { useDebounce } from './hooks/useDebounce';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useRadioPlayer } from './hooks/useRadioPlayer';
 import { useSleepTimer } from './hooks/useSleepTimer';
-import { searchStations } from './services/radioBrowser';
+import {
+  clearStationsCache,
+  searchStations,
+  STATIONS_PAGE_SIZE,
+} from './services/radioBrowser';
 import type { RadioStation, RegionScope } from './types/radio';
 
 const FAVORITES_KEY = 'nexo-fm:favorites';
@@ -63,7 +68,10 @@ export function App() {
   const [tag, setTag] = useState('');
   const [stations, setStations] = useState<RadioStation[]>([]);
   const [activeNode, setActiveNode] = useState<string>('');
+  const [offset, setOffset] = useState<number>(0);
+  const [hasMore, setHasMore] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState<number>(0);
 
@@ -152,6 +160,7 @@ export function App() {
     const controller = new AbortController();
     setIsLoading(true);
     setFetchError(null);
+    setOffset(0);
 
     searchStations(
       {
@@ -159,12 +168,14 @@ export function App() {
         query: debouncedQuery,
         region: scope === 'CO' ? region : '',
         tag,
+        offset: 0,
       },
       controller.signal
     )
       .then((result) => {
         setStations(result.stations);
         setActiveNode(result.activeNode.replace('https://', '').replace('/json', ''));
+        setHasMore(result.hasMore);
         setIsLoading(false);
       })
       .catch((err) => {
@@ -174,11 +185,52 @@ export function App() {
             ? err.message
             : 'No se pudieron consultar los servidores de Radio Browser.'
         );
+        setHasMore(false);
         setIsLoading(false);
       });
 
     return () => controller.abort();
   }, [scope, debouncedQuery, region, tag, reloadNonce]);
+
+  const handleLoadMore = useCallback(async () => {
+    if (isLoadingMore || isLoading || !hasMore) return;
+    const nextOffset = offset + STATIONS_PAGE_SIZE;
+    setIsLoadingMore(true);
+
+    try {
+      const result = await searchStations({
+        scope,
+        query: debouncedQuery,
+        region: scope === 'CO' ? region : '',
+        tag,
+        offset: nextOffset,
+      });
+
+      let addedCount = 0;
+      setStations((prev) => {
+        const seenIds = new Set(prev.map((s) => s.id));
+        const seenUrls = new Set(prev.map((s) => s.streamUrl));
+        const appended: RadioStation[] = [];
+        for (const item of result.stations) {
+          if (!seenIds.has(item.id) && !seenUrls.has(item.streamUrl)) {
+            seenIds.add(item.id);
+            seenUrls.add(item.streamUrl);
+            appended.push(item);
+          }
+        }
+        addedCount = appended.length;
+        return appended.length > 0 ? [...prev, ...appended] : prev;
+      });
+
+      setOffset(nextOffset);
+      setHasMore(result.hasMore && addedCount > 0);
+      setActiveNode(result.activeNode.replace('https://', '').replace('/json', ''));
+    } catch {
+      setHasMore(false);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [debouncedQuery, hasMore, isLoading, isLoadingMore, offset, region, scope, tag]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -223,6 +275,13 @@ export function App() {
           ? prev.filter((f) => f.id !== station.id)
           : [station, ...prev]
       );
+    },
+    [setFavorites]
+  );
+
+  const handleAddCustomStation = useCallback(
+    (station: RadioStation) => {
+      setFavorites((prev) => [station, ...prev.filter((f) => f.id !== station.id)]);
     },
     [setFavorites]
   );
@@ -463,7 +522,10 @@ export function App() {
               <p className="mt-1 text-xs text-rose-300/80">{fetchError}</p>
               <button
                 type="button"
-                onClick={() => setReloadNonce((n) => n + 1)}
+                onClick={() => {
+                  clearStationsCache();
+                  setReloadNonce((n) => n + 1);
+                }}
                 className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-rose-500/20 px-4 py-2 text-xs font-medium text-rose-100 ring-1 ring-rose-400/30 transition hover:bg-rose-500/30"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
@@ -519,19 +581,41 @@ export function App() {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {stations.map((station) => (
-                <StationCard
-                  key={station.id}
-                  station={station}
-                  isCurrent={player.currentStation?.id === station.id}
-                  status={player.status}
-                  isFavorite={favoriteIds.has(station.id)}
-                  onSelect={handleSelectStation}
-                  onToggleFavorite={handleToggleFavorite}
-                />
-              ))}
-            </div>
+            <>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {stations.map((station) => (
+                  <StationCard
+                    key={station.id}
+                    station={station}
+                    isCurrent={player.currentStation?.id === station.id}
+                    status={player.status}
+                    isFavorite={favoriteIds.has(station.id)}
+                    onSelect={handleSelectStation}
+                    onToggleFavorite={handleToggleFavorite}
+                  />
+                ))}
+              </div>
+
+              {hasMore && (
+                <div className="mt-5 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => void handleLoadMore()}
+                    disabled={isLoadingMore}
+                    className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#121216] px-5 py-2.5 text-xs font-medium text-zinc-200 transition hover:border-cyan-400/40 hover:bg-[#17171f] hover:text-cyan-200 disabled:opacity-50"
+                  >
+                    {isLoadingMore ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-300" />
+                        Cargando más emisoras...
+                      </>
+                    ) : (
+                      'Cargar más emisoras'
+                    )}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </section>
 
@@ -549,6 +633,7 @@ export function App() {
             onTabChange={setLibraryTab}
             onSelectStation={handleSelectStation}
             onRemoveFavorite={handleToggleFavorite}
+            onAddCustomStation={handleAddCustomStation}
             onImportFavorites={handleImportFavorites}
             onClearRecent={() => setRecent([])}
           />
