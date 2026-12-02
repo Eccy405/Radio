@@ -1,7 +1,7 @@
 // Black Dragon FM — Service Worker minimalista (solo mismo origen)
 // REGLA ESTRICTA: Nunca interceptar ni cachear peticiones externas (ni streams de audio ni Radio Browser API).
 
-const SHELL_CACHE = 'black-dragon-fm-static-v3';
+const SHELL_CACHE = 'black-dragon-fm-static-v4';
 const PRECACHE_ASSETS = ['/black-dragon-icon.png'];
 
 self.addEventListener('install', (event) => {
@@ -40,10 +40,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Solo red directa con fallback a caché para navegación/app shell del mismo origen
-  if (request.mode === 'navigate') {
+  // Network-First para navegación e index.html: siempre obtiene el HTML más reciente de Vercel
+  const isHtmlShell =
+    request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html';
+
+  if (isHtmlShell) {
     event.respondWith(
-      fetch(request)
+      fetch(new Request(request, { cache: 'no-store' }))
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();

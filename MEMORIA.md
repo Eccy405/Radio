@@ -101,6 +101,9 @@
 16. **Nuevos filtros de género multi-tag (`Programas / Talk` y `Podcasts`):**
     - Añadida interfaz `GenreOption` en `src/types/radio.ts` y nuevos chips **Programas / Talk** (`programas`) y **Podcasts** (`podcasts`) en `src/App.tsx`.
     - En `src/services/radioBrowser.ts`, implementado soporte `MULTI_API_TAGS` y alias normalizados sin tildes en `TAG_SYNONYMS` (`talk`, `entretenimiento`, `entertainment`, `entrevistas`, `humor`, `comedy`, `cultura`, `debate`; `podcast`, `podcasts`, `spoken word`, `mystery`, `paranormal`, `storytelling`), combinando respuestas paralelas deduplicadas por `stationuuid` y manteniendo intactos caché TTL de 5 min, país, región y paginación (`offset`).
+17. **Blindaje de despliegue en Vercel (`vercel.json` + `public/sw.js`):**
+    - Ajustado el *rewrite* SPA en `vercel.json` a `/((?!assets/|.*\\..*).*)` -> `/index.html` para que `/assets/*` y archivos con extensión nunca reciban `text/html` (evitando errores de MIME en módulos JS antiguos) y añadido `Cache-Control: no-cache, no-store, must-revalidate` en `/` y `/index.html`.
+    - Actualizado `public/sw.js` a `black-dragon-fm-static-v4` con estrategia Network-First (`cache: 'no-store'`) para navegación e `/index.html`, `skipWaiting()` + `clients.claim()` y limpieza de cachés obsoletos, manteniendo intacta la regla de nunca interceptar peticiones externas ni streams.
 
 ---
 
