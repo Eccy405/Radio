@@ -1,0 +1,52 @@
+export interface RawRadioBrowserStation {
+  stationuuid?: unknown;
+  name?: unknown;
+  url_resolved?: unknown;
+  country?: unknown;
+  countrycode?: unknown;
+  state?: unknown;
+  tags?: unknown;
+  codec?: unknown;
+  bitrate?: unknown;
+  clickcount?: unknown;
+  votes?: unknown;
+  language?: unknown;
+  lastcheckok?: unknown;
+  ssl_error?: unknown;
+  // favicon se ignora intencionalmente por privacidad (cero peticiones a terceros)
+}
+
+export interface RadioStation {
+  id: string;
+  name: string;
+  streamUrl: string;
+  country: string;
+  countryCode: string;
+  state: string;
+  tags: string[];
+  codec: string;
+  bitrate: number;
+  clicks: number;
+  votes: number;
+  language: string;
+}
+
+export type RegionScope = 'CO' | 'GLOBAL';
+
+export interface StationSearchFilters {
+  scope: RegionScope;
+  query: string;
+  region: string;
+  tag: string;
+}
+
+export type PlaybackStatus = 'idle' | 'connecting' | 'playing' | 'paused' | 'error';
+
+export type VisualizerMode = 'idle' | 'realtime' | 'reactive';
+
+export interface FavoritesBackupPayload {
+  app: 'nexo-fm';
+  version: 1;
+  exportedAt: string;
+  favorites: RadioStation[];
+}

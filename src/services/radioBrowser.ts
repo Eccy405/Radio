@@ -1,0 +1,340 @@
+import type {
+  RadioStation,
+  RawRadioBrowserStation,
+  StationSearchFilters,
+} from '../types/radio';
+
+export const RADIO_BROWSER_NODES = [
+  'https://de1.api.radio-browser.info/json',
+  'https://at1.api.radio-browser.info/json',
+  'https://nl1.api.radio-browser.info/json',
+] as const;
+
+const REQUEST_TIMEOUT_MS = 6500;
+
+let preferredNodeIndex = 0;
+
+/**
+ * Normaliza texto para búsquedas insensibles a tildes y mayúsculas.
+ */
+export function normalizeText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Sanitiza metadatos como texto plano seguro (sin caracteres de control ni espacios redundantes).
+ */
+export function sanitizePlainText(value: unknown, maxLength = 120): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/[\u0000-\u001f\u007f<>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength);
+}
+
+/**
+ * Valida estrictamente que la URL del stream sea HTTPS y no apunte a listas .m3u o .pls.
+ */
+export function isValidSecureStreamUrl(rawUrl: unknown): rawUrl is string {
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed.startsWith('https://')) return false;
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return false;
+    const pathname = parsed.pathname.toLowerCase();
+    if (pathname.endsWith('.m3u') || pathname.endsWith('.pls')) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sanitiza y transforma una emisora cruda de Radio Browser en un objeto seguro.
+ * Descarta streams no HTTPS, con errores SSL, listas .m3u/.pls o caídos.
+ * Ignora por completo `favicon` para evitar peticiones a terceros.
+ */
+export function sanitizeStation(raw: RawRadioBrowserStation): RadioStation | null {
+  if (!raw || typeof raw !== 'object') return null;
+
+  if (raw.ssl_error !== 0) return null;
+  if (raw.lastcheckok !== 1) return null;
+  if (!isValidSecureStreamUrl(raw.url_resolved)) return null;
+
+  const id = sanitizePlainText(raw.stationuuid, 64);
+  const name = sanitizePlainText(raw.name, 90);
+  if (!id || !name) return null;
+
+  const rawTags = sanitizePlainText(raw.tags, 240);
+  const tags = Array.from(
+    new Set(
+      rawTags
+        .split(',')
+        .map((t) => sanitizePlainText(t, 28).toLowerCase())
+        .filter(Boolean)
+    )
+  ).slice(0, 6);
+
+  const bitrate =
+    typeof raw.bitrate === 'number' && Number.isFinite(raw.bitrate) && raw.bitrate > 0
+      ? Math.round(raw.bitrate)
+      : 0;
+
+  const clicks =
+    typeof raw.clickcount === 'number' && Number.isFinite(raw.clickcount) && raw.clickcount >= 0
+      ? Math.round(raw.clickcount)
+      : 0;
+
+  const votes =
+    typeof raw.votes === 'number' && Number.isFinite(raw.votes) && raw.votes >= 0
+      ? Math.round(raw.votes)
+      : 0;
+
+  return {
+    id,
+    name,
+    streamUrl: raw.url_resolved.trim(),
+    country: sanitizePlainText(raw.country, 60),
+    countryCode: sanitizePlainText(raw.countrycode, 4).toUpperCase(),
+    state: sanitizePlainText(raw.state, 60),
+    tags,
+    codec: sanitizePlainText(raw.codec, 16).toUpperCase(),
+    bitrate,
+    clicks,
+    votes,
+    language: sanitizePlainText(raw.language, 40),
+  };
+}
+
+function buildSearchParams(extra: Record<string, string | undefined>): URLSearchParams {
+  const params = new URLSearchParams({
+    lastcheckok: '1',
+    hidebroken: 'true',
+    order: 'clickcount',
+    reverse: 'true',
+    limit: '60',
+  });
+
+  for (const [key, value] of Object.entries(extra)) {
+    if (value && value.trim().length > 0) {
+      params.set(key, value.trim());
+    }
+  }
+
+  return params;
+}
+
+async function fetchFromRadioBrowser<T>(
+  endpoint: string,
+  params: URLSearchParams,
+  externalSignal?: AbortSignal
+): Promise<{ data: T; node: string }> {
+  const totalNodes = RADIO_BROWSER_NODES.length;
+  let lastError: Error = new Error('No se pudo conectar con los nodos de Radio Browser.');
+
+  for (let attempt = 0; attempt < totalNodes; attempt++) {
+    const nodeIdx = (preferredNodeIndex + attempt) % totalNodes;
+    const baseUrl = RADIO_BROWSER_NODES[nodeIdx];
+    const url = `${baseUrl}${endpoint}?${params.toString()}`;
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+    const onExternalAbort = () => controller.abort();
+    externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+    try {
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+        },
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} desde ${baseUrl}`);
+      }
+
+      const data = (await response.json()) as T;
+      preferredNodeIndex = nodeIdx;
+      return { data, node: baseUrl };
+    } catch (err) {
+      if (externalSignal?.aborted) {
+        throw new DOMException('Solicitud cancelada', 'AbortError');
+      }
+      lastError = err instanceof Error ? err : new Error(String(err));
+    } finally {
+      window.clearTimeout(timeoutId);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
+  throw lastError;
+}
+
+const TAG_SYNONYMS: Record<string, string[]> = {
+  salsa: ['salsa', 'tropical', 'latin', 'latino'],
+  rock: ['rock', 'classic rock', 'indie', 'alternative', 'metal'],
+  electronica: ['electronic', 'electronica', 'edm', 'house', 'techno', 'dance', 'trance'],
+  noticias: ['news', 'noticias', 'talk', 'information', 'radio hablada'],
+  lofi: ['lofi', 'lo-fi', 'chill', 'chillout', 'ambient', 'study'],
+  pop: ['pop', 'top 40', 'hits', 'latin pop'],
+  jazz: ['jazz', 'smooth jazz', 'blues', 'soul'],
+  reggaeton: ['reggaeton', 'urbano', 'urban', 'perreo', 'latin'],
+};
+
+const REGION_ALIASES: Record<string, string[]> = {
+  medellin: ['medellin', 'antioquia', 'paisa', 'envigado', 'bello', 'itagui'],
+  bogota: ['bogota', 'cundinamarca', 'capital', 'd.c.'],
+  antioquia: ['antioquia', 'medellin', 'rionegro', 'envigado'],
+  cali: ['cali', 'valle del cauca', 'valle'],
+  barranquilla: ['barranquilla', 'atlantico', 'caribe'],
+};
+
+function matchesRegion(station: RadioStation, region: string): boolean {
+  const normRegion = normalizeText(region);
+  if (!normRegion) return true;
+
+  const aliases = REGION_ALIASES[normRegion] ?? [normRegion];
+  const haystack = normalizeText(
+    `${station.state} ${station.name} ${station.tags.join(' ')}`
+  );
+
+  return aliases.some((alias) => haystack.includes(alias));
+}
+
+function matchesTag(station: RadioStation, tag: string): boolean {
+  const normTag = normalizeText(tag);
+  if (!normTag) return true;
+
+  const aliases = TAG_SYNONYMS[normTag] ?? [normTag];
+  const haystack = normalizeText(`${station.tags.join(' ')} ${station.name}`);
+
+  return aliases.some((alias) => haystack.includes(alias));
+}
+
+function matchesQuery(station: RadioStation, query: string): boolean {
+  const normQuery = normalizeText(query);
+  if (!normQuery) return true;
+
+  const haystack = normalizeText(
+    `${station.name} ${station.state} ${station.country} ${station.tags.join(' ')}`
+  );
+
+  return normQuery
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((token) => haystack.includes(token));
+}
+
+function deduplicateStations(stations: RadioStation[]): RadioStation[] {
+  const seenIds = new Set<string>();
+  const seenUrls = new Set<string>();
+  const result: RadioStation[] = [];
+
+  for (const station of stations) {
+    if (seenIds.has(station.id) || seenUrls.has(station.streamUrl)) continue;
+    seenIds.add(station.id);
+    seenUrls.add(station.streamUrl);
+    result.push(station);
+  }
+
+  return result;
+}
+
+export interface SearchStationsResult {
+  stations: RadioStation[];
+  activeNode: string;
+}
+
+/**
+ * Consulta emisoras verificadas en Radio Browser con fallback automático entre nodos
+ * y sanitización estricta del lado cliente.
+ */
+export async function searchStations(
+  filters: StationSearchFilters,
+  signal?: AbortSignal
+): Promise<SearchStationsResult> {
+  const { scope, query, region, tag } = filters;
+  const trimmedQuery = query.trim();
+  const normTag = normalizeText(tag);
+  const apiTag = normTag ? (TAG_SYNONYMS[normTag]?.[0] ?? normTag) : undefined;
+
+  const baseParams = buildSearchParams({
+    countrycode: scope === 'CO' ? 'CO' : undefined,
+    name: trimmedQuery || undefined,
+    tag: !trimmedQuery && apiTag ? apiTag : undefined,
+  });
+
+  const requests: Promise<{ data: RawRadioBrowserStation[]; node: string }>[] = [
+    fetchFromRadioBrowser<RawRadioBrowserStation[]>('/stations/search', baseParams, signal),
+  ];
+
+  if (region.trim() && scope === 'CO') {
+    const regionNameParams = buildSearchParams({
+      countrycode: 'CO',
+      name: region.trim(),
+    });
+    const regionStateParams = buildSearchParams({
+      countrycode: 'CO',
+      state: region.trim(),
+    });
+    requests.push(
+      fetchFromRadioBrowser<RawRadioBrowserStation[]>('/stations/search', regionNameParams, signal),
+      fetchFromRadioBrowser<RawRadioBrowserStation[]>('/stations/search', regionStateParams, signal)
+    );
+  }
+
+  if (trimmedQuery && !apiTag) {
+    const tagQueryParams = buildSearchParams({
+      countrycode: scope === 'CO' ? 'CO' : undefined,
+      tag: normalizeText(trimmedQuery),
+    });
+    requests.push(
+      fetchFromRadioBrowser<RawRadioBrowserStation[]>('/stations/search', tagQueryParams, signal)
+    );
+  }
+
+  const settled = await Promise.allSettled(requests);
+  const fulfilled = settled.filter(
+    (item): item is PromiseFulfilledResult<{ data: RawRadioBrowserStation[]; node: string }> =>
+      item.status === 'fulfilled'
+  );
+
+  if (fulfilled.length === 0) {
+    const firstRejected = settled.find(
+      (item): item is PromiseRejectedResult => item.status === 'rejected'
+    );
+    throw firstRejected?.reason ?? new Error('No se pudieron cargar emisoras.');
+  }
+
+  const activeNode = fulfilled[0].value.node;
+  const rawCombined = fulfilled.flatMap((res) =>
+    Array.isArray(res.value.data) ? res.value.data : []
+  );
+
+  const sanitized = deduplicateStations(
+    rawCombined
+      .map((item) => sanitizeStation(item))
+      .filter((station): station is RadioStation => station !== null)
+  );
+
+  const filtered = sanitized
+    .filter((station) => matchesRegion(station, region))
+    .filter((station) => matchesTag(station, tag))
+    .filter((station) => matchesQuery(station, trimmedQuery))
+    .sort((a, b) => b.clicks - a.clicks);
+
+  return {
+    stations: filtered,
+    activeNode,
+  };
+}
