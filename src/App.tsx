@@ -324,11 +324,11 @@ export function App() {
       <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#09090b]/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-[#09090b] ring-1 ring-cyan-400/35 shadow-[0_0_20px_rgba(34,211,238,0.18)]">
+            <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl border border-purple-500/40 bg-[#09090b] shadow-[0_0_20px_rgba(168,85,247,0.22)]">
               <img
-                src="/favicon.svg"
+                src="/black-dragon-icon.jpg.jpg"
                 alt="Black Dragon FM"
-                className="h-10 w-10"
+                className="h-full w-full rounded-xl object-cover"
               />
             </div>
             <div>

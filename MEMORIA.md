@@ -82,6 +82,9 @@
     - Rediseño desde cero de `public/favicon.svg` (silueta estilizada de dragón oscuro + ondas FM neón) integrado también en el header como recurso local del mismo origen (`/favicon.svg`).
     - Actualizados `public/manifest.webmanifest` (`Black Dragon FM` / `Black Dragon`) y `public/sw.js` (`black-dragon-fm-static-v1`), manteniendo intacta la regla de nunca interceptar peticiones externas ni streams de audio.
     - Migración silenciosa de `localStorage` en `src/utils/storageMigration.ts` ejecutada en `src/main.tsx` antes del render inicial (`nexo-fm:*` -> `black-dragon-fm:*`) para conservar favoritos, emisoras personalizadas y preferencias.
+12. **Emblema oficial de Black Dragon FM (`public/black-dragon-icon.jpg.jpg`):**
+    - Reemplazado `public/favicon.svg` por el emblema oficial guardado en `public/black-dragon-icon.jpg.jpg` (`image/jpeg`).
+    - Actualizados `index.html` (`icon` y `apple-touch-icon`), `public/manifest.webmanifest`, `src/App.tsx` (badge del header con `rounded-xl object-cover` y `border-purple-500/40`) y `public/sw.js` (`black-dragon-fm-static-v2`).
 
 ---
 

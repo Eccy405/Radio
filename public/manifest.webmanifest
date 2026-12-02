@@ -12,10 +12,10 @@
   "categories": ["music", "entertainment"],
   "icons": [
     {
-      "src": "/favicon.svg",
+      "src": "/black-dragon-icon.jpg.jpg",
       "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/jpeg",
+      "purpose": "any"
     }
   ]
 }
