@@ -1,4 +1,8 @@
-import { isValidSecureStreamUrl, sanitizePlainText } from '../services/radioBrowser';
+import {
+  isHlsStreamUrl,
+  isValidSecureStreamUrl,
+  sanitizePlainText,
+} from '../services/radioBrowser';
 import type { FavoritesBackupPayload, RadioStation } from '../types/radio';
 
 export type ImportResult =
@@ -36,6 +40,7 @@ function validateStationRecord(record: unknown): RadioStation | null {
     clicks: typeof obj.clicks === 'number' && Number.isFinite(obj.clicks) ? Math.max(0, Math.round(obj.clicks)) : 0,
     votes: typeof obj.votes === 'number' && Number.isFinite(obj.votes) ? Math.max(0, Math.round(obj.votes)) : 0,
     language: sanitizePlainText(obj.language, 48),
+    ...(obj.isHls === true || isHlsStreamUrl(streamUrl) ? { isHls: true } : {}),
     ...(obj.isCustom === true || id.startsWith('custom-') ? { isCustom: true } : {}),
   };
 }
@@ -80,11 +85,12 @@ export function createCustomStation(input: {
     countryCode: '',
     state: 'Manual',
     tags: cleanTag ? [cleanTag] : [],
-    codec: 'HTTPS',
+    codec: isHlsStreamUrl(cleanUrl) ? 'HLS' : 'HTTPS',
     bitrate: 0,
     clicks: 0,
     votes: 0,
     language: '',
+    isHls: isHlsStreamUrl(cleanUrl),
     isCustom: true,
   });
 

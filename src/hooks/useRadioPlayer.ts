@@ -1,9 +1,15 @@
+import type Hls from 'hls.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isValidSecureStreamUrl, sanitizePlainText } from '../services/radioBrowser';
+import {
+  isHlsStreamUrl,
+  isValidSecureStreamUrl,
+  sanitizePlainText,
+} from '../services/radioBrowser';
 import type { PlaybackStatus, RadioStation, VisualizerMode } from '../types/radio';
 import { getSharedAudioContext, playTuningStatic } from '../utils/radioStatic';
 
 const CONNECTION_TIMEOUT_MS = 8000;
+const PLAYBACK_VERIFY_MS = 3500;
 const CORS_PROBE_TIMEOUT_MS = 450;
 
 const VOLUME_STORAGE_KEY = 'black-dragon-fm:volume';
@@ -52,6 +58,8 @@ function readStoredLastStation(): RadioStation | null {
           ? Math.round(parsed.votes)
           : 0,
       language: sanitizePlainText(parsed.language, 40),
+      ...(parsed.isHls === true || isHlsStreamUrl(streamUrl) ? { isHls: true } : {}),
+      ...(parsed.isCustom === true || id.startsWith('custom-') ? { isCustom: true } : {}),
     };
   } catch {
     return null;
@@ -124,12 +132,14 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
 
   const plainAudioRef = useRef<HTMLAudioElement | null>(null);
   const corsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
   const activeEngineRef = useRef<'plain' | 'cors'>('plain');
   const analyserRef = useRef<AnalyserNode | null>(null);
   const corsSourceConnectedRef = useRef<boolean>(false);
 
   const attemptIdRef = useRef<number>(0);
   const timeoutRef = useRef<number | null>(null);
+  const watchdogRef = useRef<number | null>(null);
   const currentStationRef = useRef<RadioStation | null>(null);
   const statusRef = useRef<PlaybackStatus>('idle');
   const volumeRef = useRef<number>(volume);
@@ -173,16 +183,46 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     }
   }, []);
 
+  const clearWatchdog = useCallback(() => {
+    if (watchdogRef.current !== null) {
+      window.clearTimeout(watchdogRef.current);
+      watchdogRef.current = null;
+    }
+  }, []);
+
+  const destroyHls = useCallback(() => {
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+  }, []);
+
   const stopAudioElement = useCallback((el: HTMLAudioElement | null) => {
     if (!el) return;
+    el.onplaying = null;
+    el.ontimeupdate = null;
+    el.onwaiting = null;
+    el.onpause = null;
+    el.onerror = null;
     el.pause();
     el.removeAttribute('src');
     el.load();
   }, []);
 
-  const getActiveAudio = useCallback((): HTMLAudioElement | null => {
-    return activeEngineRef.current === 'cors' ? corsAudioRef.current : plainAudioRef.current;
-  }, []);
+  const failAttempt = useCallback(
+    (attemptId: number, message: string) => {
+      if (attemptIdRef.current !== attemptId) return;
+      clearConnectionTimer();
+      clearWatchdog();
+      destroyHls();
+      stopAudioElement(plainAudioRef.current);
+      stopAudioElement(corsAudioRef.current);
+      setStatus('error');
+      setVisualizerMode('idle');
+      setErrorMessage(message);
+    },
+    [clearConnectionTimer, clearWatchdog, destroyHls, stopAudioElement]
+  );
 
   const ensureAudioElements = useCallback(() => {
     if (!plainAudioRef.current) {
@@ -219,6 +259,86 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     }
   }, []);
 
+  const attachAudioLifecycle = useCallback(
+    (
+      audio: HTMLAudioElement,
+      station: RadioStation,
+      engine: 'plain' | 'cors',
+      attemptId: number,
+      onErrorFallback?: () => void
+    ) => {
+      let liveConfirmed = false;
+      let baselineTime = 0;
+
+      const confirmLive = () => {
+        if (attemptIdRef.current !== attemptId || liveConfirmed) return;
+        liveConfirmed = true;
+        baselineTime = audio.currentTime;
+        clearConnectionTimer();
+        setStatus('playing');
+        setErrorMessage(null);
+        setVisualizerMode(engine === 'cors' && analyserRef.current ? 'realtime' : 'reactive');
+        onStationPlayedRef.current?.(station);
+
+        // Verificar que currentTime realmente avance tras entrar en playing
+        clearWatchdog();
+        watchdogRef.current = window.setTimeout(() => {
+          if (attemptIdRef.current !== attemptId || statusRef.current !== 'playing') return;
+          const advanced = audio.currentTime > baselineTime + 0.1;
+          if (!advanced || audio.readyState < 3) {
+            failAttempt(attemptId, 'Stream sin audio o incompatible.');
+          }
+        }, PLAYBACK_VERIFY_MS);
+      };
+
+      audio.onplaying = () => {
+        if (attemptIdRef.current !== attemptId) return;
+        if (audio.readyState >= 3) {
+          confirmLive();
+        }
+      };
+
+      audio.ontimeupdate = () => {
+        if (attemptIdRef.current !== attemptId) return;
+        if (!liveConfirmed) {
+          if (audio.readyState >= 3 && audio.currentTime > 0.05) {
+            confirmLive();
+          }
+          return;
+        }
+        if (watchdogRef.current !== null && audio.currentTime > baselineTime + 0.25) {
+          clearWatchdog();
+        }
+      };
+
+      audio.onwaiting = () => {
+        if (attemptIdRef.current !== attemptId) return;
+        if (statusRef.current === 'playing') {
+          setStatus('connecting');
+        }
+      };
+
+      audio.onpause = () => {
+        if (attemptIdRef.current !== attemptId) return;
+        if (statusRef.current === 'playing') {
+          clearWatchdog();
+          setStatus('paused');
+          setVisualizerMode('idle');
+        }
+      };
+
+      audio.onerror = () => {
+        if (attemptIdRef.current !== attemptId) return;
+        if (onErrorFallback) {
+          onErrorFallback();
+          return;
+        }
+        failAttempt(attemptId, 'Stream sin audio o incompatible.');
+      };
+    },
+    [clearConnectionTimer, clearWatchdog, failAttempt]
+  );
+
   const startPlaybackOnEngine = useCallback(
     (
       station: RadioStation,
@@ -231,6 +351,8 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       const other = engine === 'cors' ? plainAudioRef.current : corsAudioRef.current;
       if (!audio) return;
 
+      destroyHls();
+      clearWatchdog();
       stopAudioElement(other);
       activeEngineRef.current = engine;
 
@@ -242,46 +364,12 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
         }
       }
 
-      const handlePlaying = () => {
-        if (attemptIdRef.current !== attemptId) return;
-        clearConnectionTimer();
-        setStatus('playing');
-        setErrorMessage(null);
-        setVisualizerMode(engine === 'cors' && analyserRef.current ? 'realtime' : 'reactive');
-        onStationPlayedRef.current?.(station);
-      };
+      const fallback =
+        engine === 'cors' && allowFallbackToPlain
+          ? () => startPlaybackOnEngine(station, 'plain', attemptId, false)
+          : undefined;
 
-      const handleWaiting = () => {
-        if (attemptIdRef.current !== attemptId) return;
-        if (statusRef.current === 'playing') {
-          setStatus('connecting');
-        }
-      };
-
-      const handlePause = () => {
-        if (attemptIdRef.current !== attemptId) return;
-        if (statusRef.current === 'playing') {
-          setStatus('paused');
-          setVisualizerMode('idle');
-        }
-      };
-
-      const handleError = () => {
-        if (attemptIdRef.current !== attemptId) return;
-        if (engine === 'cors' && allowFallbackToPlain) {
-          startPlaybackOnEngine(station, 'plain', attemptId, false);
-          return;
-        }
-        clearConnectionTimer();
-        setStatus('error');
-        setVisualizerMode('idle');
-        setErrorMessage('No se pudo sintonizar el stream. Prueba reintentar o saltar de emisora.');
-      };
-
-      audio.onplaying = handlePlaying;
-      audio.onwaiting = handleWaiting;
-      audio.onpause = handlePause;
-      audio.onerror = handleError;
+      attachAudioLifecycle(audio, station, engine, attemptId, fallback);
 
       audio.volume = isMutedRef.current ? 0 : volumeRef.current;
       audio.src = station.streamUrl;
@@ -290,23 +378,100 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       void audio.play().catch((err) => {
         if (attemptIdRef.current !== attemptId) return;
         if (err instanceof DOMException && err.name === 'AbortError') return;
-        if (engine === 'cors' && allowFallbackToPlain) {
-          startPlaybackOnEngine(station, 'plain', attemptId, false);
+        if (fallback) {
+          fallback();
           return;
         }
-        clearConnectionTimer();
-        setStatus('error');
-        setVisualizerMode('idle');
-        setErrorMessage('El navegador detuvo la reproducción o el stream no está disponible.');
+        failAttempt(attemptId, 'Stream sin audio o incompatible.');
       });
     },
-    [clearConnectionTimer, ensureAudioElements, ensureCorsAnalyser, stopAudioElement]
+    [
+      attachAudioLifecycle,
+      clearWatchdog,
+      destroyHls,
+      ensureAudioElements,
+      ensureCorsAnalyser,
+      failAttempt,
+      stopAudioElement,
+    ]
+  );
+
+  const startHlsPlayback = useCallback(
+    async (station: RadioStation, attemptId: number) => {
+      ensureAudioElements();
+      const audio = plainAudioRef.current;
+      if (!audio) return;
+
+      destroyHls();
+      clearWatchdog();
+      stopAudioElement(corsAudioRef.current);
+      stopAudioElement(audio);
+      activeEngineRef.current = 'plain';
+
+      let HlsCtor: typeof Hls;
+      try {
+        const mod = await import('hls.js');
+        HlsCtor = mod.default;
+      } catch {
+        failAttempt(attemptId, 'No se pudo cargar el decodificador HLS.');
+        return;
+      }
+
+      if (attemptIdRef.current !== attemptId) return;
+
+      if (!HlsCtor.isSupported()) {
+        failAttempt(attemptId, 'Tu navegador no soporta streams HLS.');
+        return;
+      }
+
+      attachAudioLifecycle(audio, station, 'plain', attemptId);
+      audio.volume = isMutedRef.current ? 0 : volumeRef.current;
+
+      const hls = new HlsCtor({
+        enableWorker: false,
+        lowLatencyMode: false,
+      });
+      hlsRef.current = hls;
+
+      hls.on(HlsCtor.Events.MEDIA_ATTACHED, () => {
+        if (attemptIdRef.current !== attemptId) return;
+        hls.loadSource(station.streamUrl);
+      });
+
+      hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
+        if (attemptIdRef.current !== attemptId) return;
+        void audio.play().catch((err) => {
+          if (attemptIdRef.current !== attemptId) return;
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          failAttempt(attemptId, 'Stream sin audio o incompatible.');
+        });
+      });
+
+      hls.on(HlsCtor.Events.ERROR, (_event, data) => {
+        if (attemptIdRef.current !== attemptId) return;
+        if (data.fatal) {
+          failAttempt(attemptId, 'Stream sin audio o incompatible.');
+        }
+      });
+
+      hls.attachMedia(audio);
+    },
+    [
+      attachAudioLifecycle,
+      clearWatchdog,
+      destroyHls,
+      ensureAudioElements,
+      failAttempt,
+      stopAudioElement,
+    ]
   );
 
   const tuneStation = useCallback(
     async (station: RadioStation) => {
       const attemptId = ++attemptIdRef.current;
       clearConnectionTimer();
+      clearWatchdog();
+      destroyHls();
 
       if (staticEnabledRef.current && !isMutedRef.current) {
         playTuningStatic(volumeRef.current);
@@ -322,13 +487,19 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       setVisualizerMode('idle');
 
       timeoutRef.current = window.setTimeout(() => {
-        if (attemptIdRef.current !== attemptId) return;
-        stopAudioElement(plainAudioRef.current);
-        stopAudioElement(corsAudioRef.current);
-        setStatus('error');
-        setVisualizerMode('idle');
-        setErrorMessage('Tiempo de espera agotado (8s). La emisora no respondió.');
+        failAttempt(attemptId, 'Stream sin audio o incompatible.');
       }, CONNECTION_TIMEOUT_MS);
+
+      const isHls = station.isHls === true || isHlsStreamUrl(station.streamUrl);
+      if (isHls) {
+        ensureAudioElements();
+        const supportsNativeHls =
+          plainAudioRef.current?.canPlayType('application/vnd.apple.mpegurl') !== '';
+        if (!supportsNativeHls) {
+          void startHlsPlayback(station, attemptId);
+          return;
+        }
+      }
 
       const supportsCors = await probeCorsSupport(station.streamUrl);
       if (attemptIdRef.current !== attemptId) return;
@@ -339,12 +510,23 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
         startPlaybackOnEngine(station, 'plain', attemptId, false);
       }
     },
-    [clearConnectionTimer, startPlaybackOnEngine, stopAudioElement]
+    [
+      clearConnectionTimer,
+      clearWatchdog,
+      destroyHls,
+      ensureAudioElements,
+      failAttempt,
+      startHlsPlayback,
+      startPlaybackOnEngine,
+      stopAudioElement,
+    ]
   );
 
   const pause = useCallback(() => {
     attemptIdRef.current++;
     clearConnectionTimer();
+    clearWatchdog();
+    destroyHls();
     plainAudioRef.current?.pause();
     corsAudioRef.current?.pause();
     if (currentStationRef.current) {
@@ -353,7 +535,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       setStatus('idle');
     }
     setVisualizerMode('idle');
-  }, [clearConnectionTimer]);
+  }, [clearConnectionTimer, clearWatchdog, destroyHls]);
 
   const togglePlayPause = useCallback(() => {
     const station = currentStationRef.current;
@@ -376,12 +558,14 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
   const stop = useCallback(() => {
     attemptIdRef.current++;
     clearConnectionTimer();
+    clearWatchdog();
+    destroyHls();
     stopAudioElement(plainAudioRef.current);
     stopAudioElement(corsAudioRef.current);
     setStatus('idle');
     setErrorMessage(null);
     setVisualizerMode('idle');
-  }, [clearConnectionTimer, stopAudioElement]);
+  }, [clearConnectionTimer, clearWatchdog, destroyHls, stopAudioElement]);
 
   const setVolume = useCallback((nextVolume: number) => {
     const clamped = Math.min(1, Math.max(0, nextVolume));
@@ -448,12 +632,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     safeSet('play', () => {
       if (currentStationRef.current) void tuneStation(currentStationRef.current);
     });
-    safeSet('pause', () => {
-      clearConnectionTimer();
-      getActiveAudio()?.pause();
-      setStatus('paused');
-      setVisualizerMode('idle');
-    });
+    safeSet('pause', () => pause());
     safeSet('stop', () => stop());
     safeSet('previoustrack', () => onPrevRef.current?.());
     safeSet('nexttrack', () => onNextRef.current?.());
@@ -465,15 +644,17 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       safeSet('previoustrack', null);
       safeSet('nexttrack', null);
     };
-  }, [clearConnectionTimer, getActiveAudio, stop, tuneStation]);
+  }, [pause, stop, tuneStation]);
 
   useEffect(() => {
     return () => {
       clearConnectionTimer();
+      clearWatchdog();
+      destroyHls();
       stopAudioElement(plainAudioRef.current);
       stopAudioElement(corsAudioRef.current);
     };
-  }, [clearConnectionTimer, stopAudioElement]);
+  }, [clearConnectionTimer, clearWatchdog, destroyHls, stopAudioElement]);
 
   return {
     currentStation,

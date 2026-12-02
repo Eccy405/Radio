@@ -86,6 +86,11 @@
     - Procesado localmente con `.NET System.Drawing` mediante flood-fill BFS desde los bordes (eliminando únicamente el fondo exterior sin afectar los negros internos del dragón), auto-crop ajustado y centrado en lienzo transparente `512x512` con ~4% de margen.
     - Eliminado el archivo anterior `public/black-dragon-icon.jpg.jpg` (y cualquier script temporal).
     - Actualizados `index.html` (`/black-dragon-icon.png?v=2` en `icon` y `apple-touch-icon`), `public/manifest.webmanifest` (`512x512`, `image/png`), `src/App.tsx` (logo del header `h-12 w-12 object-contain` sin caja oscura y con `drop-shadow` morado sutil) y `public/sw.js` (precaché de `/black-dragon-icon.png` en `black-dragon-fm-static-v3`).
+13. **Soporte HLS (`hls.js`), filtrado de códecs `UNKNOWN` y protección contra falsos "En vivo":**
+    - Instalado `hls.js` (JS puro, sin binarios nativos) y preservada la bandera `isHls?: boolean` en `src/types/radio.ts`, `src/services/radioBrowser.ts` y `src/utils/favoritesSchema.ts` (`raw.hls === 1` o URL `.m3u8`).
+    - `sanitizeStation()` descarta emisoras con `codec` vacío o `UNKNOWN` salvo que sean streams HLS válidos (`isHls === true`, etiquetados como `HLS` si el códec venía vacío/`UNKNOWN`).
+    - En `src/hooks/useRadioPlayer.ts`, cuando una emisora es HLS y el navegador no soporta `application/vnd.apple.mpegurl` nativamente, inicializa `Hls` con `{ enableWorker: false }` (compatible con la CSP de Vercel sin `worker-src blob:`), maneja errores fatales pasando a `error` y destruye la instancia al cambiar de emisora, pausar o desmontar.
+    - Añadida verificación de reproducción real (`readyState >= 3` + avance de `currentTime` en los primeros 3.5 s mediante watchdog); si un stream se queda estancado sin decodificar audio, transiciona automáticamente a `error` con mensaje `"Stream sin audio o incompatible."`.
 
 ---
 
@@ -99,7 +104,7 @@ Definidos en `src/types/radio.ts`:
   - `streamUrl: string` (proveniente de `url_resolved`, siempre `https://`)
   - `country: string`, `countryCode: string`, `state: string`
   - `tags: string[]` (máx. 6, minúsculas, sanitizadas)
-  - `codec: string`, `bitrate: number`, `clicks: number`, `votes: number`, `language: string`, `isCustom?: boolean`
+  - `codec: string`, `bitrate: number`, `clicks: number`, `votes: number`, `language: string`, `isHls?: boolean`, `isCustom?: boolean`
 - **`PlaybackStatus`:** `'idle' | 'connecting' | 'playing' | 'paused' | 'error'`
 - **`VisualizerMode`:** `'idle' | 'realtime' | 'reactive'`
 - **`RegionScope`:** `'GLOBAL' | 'CO' | 'ES' | 'MX' | 'AR' | 'US' | 'JP'`

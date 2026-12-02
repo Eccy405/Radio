@@ -13,6 +13,7 @@ export interface RawRadioBrowserStation {
   language?: unknown;
   lastcheckok?: unknown;
   ssl_error?: unknown;
+  hls?: unknown;
   // favicon se ignora intencionalmente por privacidad (cero peticiones a terceros)
 }
 
@@ -29,6 +30,7 @@ export interface RadioStation {
   clicks: number;
   votes: number;
   language: string;
+  isHls?: boolean;
   isCustom?: boolean;
 }
 

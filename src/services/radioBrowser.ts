@@ -61,7 +61,20 @@ export function sanitizePlainText(value: unknown, maxLength = 120): string {
 }
 
 /**
+ * Detecta si una URL apunta a un manifiesto HLS (.m3u8).
+ */
+export function isHlsStreamUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.pathname.toLowerCase().endsWith('.m3u8');
+  } catch {
+    return url.trim().toLowerCase().split(/[?#]/)[0].endsWith('.m3u8');
+  }
+}
+
+/**
  * Valida estrictamente que la URL del stream sea HTTPS y no apunte a listas .m3u o .pls.
+ * Permite manifiestos HLS (.m3u8) soportados vía hls.js o nativamente.
  */
 export function isValidSecureStreamUrl(rawUrl: unknown): rawUrl is string {
   if (typeof rawUrl !== 'string') return false;
@@ -81,7 +94,8 @@ export function isValidSecureStreamUrl(rawUrl: unknown): rawUrl is string {
 
 /**
  * Sanitiza y transforma una emisora cruda de Radio Browser en un objeto seguro.
- * Descarta streams no HTTPS, con errores SSL, listas .m3u/.pls o caídos.
+ * Descarta streams no HTTPS, con errores SSL, listas .m3u/.pls, caídos o con códec
+ * vacío/UNKNOWN que no sean HLS válidos.
  * Ignora por completo `favicon` para evitar peticiones a terceros.
  */
 export function sanitizeStation(raw: RawRadioBrowserStation): RadioStation | null {
@@ -90,6 +104,16 @@ export function sanitizeStation(raw: RawRadioBrowserStation): RadioStation | nul
   if (raw.ssl_error !== 0) return null;
   if (raw.lastcheckok !== 1) return null;
   if (!isValidSecureStreamUrl(raw.url_resolved)) return null;
+
+  const streamUrl = raw.url_resolved.trim();
+  const isHls =
+    raw.hls === 1 || raw.hls === '1' || raw.hls === true || isHlsStreamUrl(streamUrl);
+
+  const rawCodec = sanitizePlainText(raw.codec, 16).toUpperCase();
+  const isUnknownCodec = !rawCodec || rawCodec === 'UNKNOWN';
+
+  // Descartar flujos con códec vacío o UNKNOWN que no sean HLS válidos
+  if (isUnknownCodec && !isHls) return null;
 
   const id = sanitizePlainText(raw.stationuuid, 64);
   const name = sanitizePlainText(raw.name, 90);
@@ -123,16 +147,17 @@ export function sanitizeStation(raw: RawRadioBrowserStation): RadioStation | nul
   return {
     id,
     name,
-    streamUrl: raw.url_resolved.trim(),
+    streamUrl,
     country: sanitizePlainText(raw.country, 60),
     countryCode: sanitizePlainText(raw.countrycode, 4).toUpperCase(),
     state: sanitizePlainText(raw.state, 60),
     tags,
-    codec: sanitizePlainText(raw.codec, 16).toUpperCase(),
+    codec: isUnknownCodec ? 'HLS' : rawCodec,
     bitrate,
     clicks,
     votes,
     language: sanitizePlainText(raw.language, 40),
+    ...(isHls ? { isHls: true } : {}),
   };
 }
 
