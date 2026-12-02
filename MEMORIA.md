@@ -14,7 +14,7 @@
   - Rama principal: `main`
   - `user.name`: `Eccy405`
   - `user.email`: `estebancyepes.405@gmail.com`
-  - **Estado del push:** Rama `main` vinculada con `origin/main` en GitHub. Los commits nuevos quedan listos para `git push`.
+  - **Estado del push / regla de flujo:** Rama `main` vinculada con `origin/main` en GitHub. **Instrucción del usuario:** ejecutar `git push origin main` automáticamente tras cada commit verificado.
 
 ---
 
