@@ -91,6 +91,10 @@
     - `sanitizeStation()` descarta emisoras con `codec` vacío o `UNKNOWN` salvo que sean streams HLS válidos (`isHls === true`, etiquetados como `HLS` si el códec venía vacío/`UNKNOWN`).
     - En `src/hooks/useRadioPlayer.ts`, cuando una emisora es HLS y el navegador no soporta `application/vnd.apple.mpegurl` nativamente, inicializa `Hls` con `{ enableWorker: false }` (compatible con la CSP de Vercel sin `worker-src blob:`), maneja errores fatales pasando a `error` y destruye la instancia al cambiar de emisora, pausar o desmontar.
     - Añadida verificación de reproducción real (`readyState >= 3` + avance de `currentTime` en los primeros 3.5 s mediante watchdog); si un stream se queda estancado sin decodificar audio, transiciona automáticamente a `error` con mensaje `"Stream sin audio o incompatible."`.
+14. **Filtro de región/ciudad para todos los países (`COUNTRY_REGIONS`):**
+    - Definidos `SpecificCountryCode` y `RegionOption` en `src/types/radio.ts`, y exportado `COUNTRY_REGIONS` en `src/services/radioBrowser.ts` con ciudades y alias normalizados (sin tildes ni mayúsculas) para `CO`, `ES`, `MX`, `AR`, `US` y `JP`.
+    - `searchStations()` extiende las búsquedas por región, caché TTL de 5 min y paginación (`offset`) a cualquier país específico (`scope !== 'GLOBAL'`).
+    - En `src/App.tsx`, la fila `REGIÓN:` se muestra dinámicamente para todo país seleccionado (oculta en `GLOBAL`) y resetea automáticamente la región a `Todas` al cambiar de país.
 
 ---
 

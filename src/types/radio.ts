@@ -36,6 +36,14 @@ export interface RadioStation {
 
 export type RegionScope = 'GLOBAL' | 'CO' | 'ES' | 'MX' | 'AR' | 'US' | 'JP';
 
+export type SpecificCountryCode = Exclude<RegionScope, 'GLOBAL'>;
+
+export interface RegionOption {
+  label: string;
+  value: string;
+  aliases: readonly string[];
+}
+
 export type SleepTimerMinutes = 0 | 15 | 30 | 60;
 
 export interface StationSearchFilters {

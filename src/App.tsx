@@ -20,6 +20,7 @@ import { useRadioPlayer } from './hooks/useRadioPlayer';
 import { useSleepTimer } from './hooks/useSleepTimer';
 import {
   clearStationsCache,
+  COUNTRY_REGIONS,
   searchStations,
   STATIONS_PAGE_SIZE,
 } from './services/radioBrowser';
@@ -38,15 +39,6 @@ const COUNTRY_OPTIONS: readonly { code: RegionScope; label: string; short: strin
   { code: 'US', label: 'Estados Unidos', short: 'US' },
   { code: 'JP', label: 'Japón', short: 'JP' },
 ];
-
-const COLOMBIA_REGIONS = [
-  { label: 'Todas', value: '' },
-  { label: 'Medellín', value: 'Medellín' },
-  { label: 'Antioquia', value: 'Antioquia' },
-  { label: 'Bogotá', value: 'Bogotá' },
-  { label: 'Cali', value: 'Cali' },
-  { label: 'Barranquilla', value: 'Barranquilla' },
-] as const;
 
 const GENRE_TAGS = [
   { label: 'Todos', value: '' },
@@ -165,7 +157,7 @@ export function App() {
       {
         scope,
         query: debouncedQuery,
-        region: scope === 'CO' ? region : '',
+        region: scope === 'GLOBAL' ? '' : region,
         tag,
         offset: 0,
       },
@@ -200,7 +192,7 @@ export function App() {
       const result = await searchStations({
         scope,
         query: debouncedQuery,
-        region: scope === 'CO' ? region : '',
+        region: scope === 'GLOBAL' ? '' : region,
         tag,
         offset: nextOffset,
       });
@@ -304,10 +296,10 @@ export function App() {
 
   const handleScopeChange = (nextScope: RegionScope) => {
     setScope(nextScope);
-    if (nextScope !== 'CO') {
-      setRegion('');
-    }
+    setRegion('');
   };
+
+  const activeRegions = scope === 'GLOBAL' ? [] : COUNTRY_REGIONS[scope];
 
   const activeCountryLabel =
     COUNTRY_OPTIONS.find((item) => item.code === scope)?.label ?? 'Global';
@@ -444,14 +436,25 @@ export function App() {
               </label>
             </div>
 
-            {scope === 'CO' && (
+            {activeRegions.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
                   Región:
                 </span>
-                {COLOMBIA_REGIONS.map((item) => (
+                <button
+                  type="button"
+                  onClick={() => setRegion('')}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                    region === ''
+                      ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/40'
+                      : 'bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-200'
+                  }`}
+                >
+                  Todas
+                </button>
+                {activeRegions.map((item) => (
                   <button
-                    key={item.label}
+                    key={item.value}
                     type="button"
                     onClick={() => setRegion(item.value)}
                     className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${

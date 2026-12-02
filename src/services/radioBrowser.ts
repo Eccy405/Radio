@@ -1,6 +1,9 @@
 import type {
   RadioStation,
   RawRadioBrowserStation,
+  RegionOption,
+  RegionScope,
+  SpecificCountryCode,
   StationSearchFilters,
 } from '../types/radio';
 
@@ -239,19 +242,104 @@ const TAG_SYNONYMS: Record<string, string[]> = {
   reggaeton: ['reggaeton', 'urbano', 'urban', 'perreo', 'latin'],
 };
 
-const REGION_ALIASES: Record<string, string[]> = {
-  medellin: ['medellin', 'antioquia', 'paisa', 'envigado', 'bello', 'itagui'],
-  bogota: ['bogota', 'cundinamarca', 'capital', 'd.c.'],
-  antioquia: ['antioquia', 'medellin', 'rionegro', 'envigado'],
-  cali: ['cali', 'valle del cauca', 'valle'],
-  barranquilla: ['barranquilla', 'atlantico', 'caribe'],
+export const COUNTRY_REGIONS: Record<SpecificCountryCode, readonly RegionOption[]> = {
+  CO: [
+    {
+      label: 'Medellín',
+      value: 'Medellín',
+      aliases: ['medellin', 'antioquia', 'paisa', 'envigado', 'bello', 'itagui'],
+    },
+    {
+      label: 'Antioquia',
+      value: 'Antioquia',
+      aliases: ['antioquia', 'medellin', 'rionegro', 'envigado'],
+    },
+    {
+      label: 'Bogotá',
+      value: 'Bogotá',
+      aliases: ['bogota', 'cundinamarca', 'capital', 'd.c.'],
+    },
+    {
+      label: 'Cali',
+      value: 'Cali',
+      aliases: ['cali', 'valle del cauca', 'valle'],
+    },
+    {
+      label: 'Barranquilla',
+      value: 'Barranquilla',
+      aliases: ['barranquilla', 'atlantico', 'caribe'],
+    },
+  ],
+  ES: [
+    { label: 'Madrid', value: 'Madrid', aliases: ['madrid', 'comunidad de madrid'] },
+    { label: 'Barcelona', value: 'Barcelona', aliases: ['barcelona', 'cataluna', 'catalunya'] },
+    { label: 'Valencia', value: 'Valencia', aliases: ['valencia', 'comunidad valenciana'] },
+    { label: 'Sevilla', value: 'Sevilla', aliases: ['sevilla', 'seville'] },
+    {
+      label: 'Andalucía',
+      value: 'Andalucía',
+      aliases: ['andalucia', 'sevilla', 'malaga', 'granada', 'cordoba'],
+    },
+  ],
+  MX: [
+    {
+      label: 'CDMX',
+      value: 'CDMX',
+      aliases: ['ciudad de mexico', 'cdmx', 'mexico city', 'distrito federal'],
+    },
+    { label: 'Guadalajara', value: 'Guadalajara', aliases: ['guadalajara', 'jalisco'] },
+    { label: 'Monterrey', value: 'Monterrey', aliases: ['monterrey', 'nuevo leon'] },
+    { label: 'Puebla', value: 'Puebla', aliases: ['puebla'] },
+    { label: 'Tijuana', value: 'Tijuana', aliases: ['tijuana', 'baja california'] },
+  ],
+  AR: [
+    { label: 'Buenos Aires', value: 'Buenos Aires', aliases: ['buenos aires', 'caba'] },
+    { label: 'Córdoba', value: 'Córdoba', aliases: ['cordoba'] },
+    { label: 'Rosario', value: 'Rosario', aliases: ['rosario', 'santa fe'] },
+    { label: 'Mendoza', value: 'Mendoza', aliases: ['mendoza'] },
+    { label: 'Mar del Plata', value: 'Mar del Plata', aliases: ['mar del plata'] },
+  ],
+  US: [
+    { label: 'New York', value: 'New York', aliases: ['new york', 'nyc'] },
+    { label: 'Los Angeles', value: 'Los Angeles', aliases: ['los angeles', 'california'] },
+    { label: 'Miami', value: 'Miami', aliases: ['miami', 'florida'] },
+    { label: 'Chicago', value: 'Chicago', aliases: ['chicago', 'illinois'] },
+    { label: 'Texas', value: 'Texas', aliases: ['texas', 'houston', 'dallas', 'austin'] },
+  ],
+  JP: [
+    { label: 'Tokyo', value: 'Tokyo', aliases: ['tokyo', 'tokio'] },
+    { label: 'Osaka', value: 'Osaka', aliases: ['osaka'] },
+    { label: 'Kanagawa', value: 'Kanagawa', aliases: ['kanagawa', 'yokohama'] },
+    { label: 'Kyoto', value: 'Kyoto', aliases: ['kyoto', 'kioto'] },
+    { label: 'Hokkaido', value: 'Hokkaido', aliases: ['hokkaido', 'sapporo'] },
+  ],
 };
 
-function matchesRegion(station: RadioStation, region: string): boolean {
+function getRegionAliases(region: string, scope: RegionScope): readonly string[] {
   const normRegion = normalizeText(region);
-  if (!normRegion) return true;
+  if (!normRegion) return [];
 
-  const aliases = REGION_ALIASES[normRegion] ?? [normRegion];
+  if (scope !== 'GLOBAL') {
+    const match = COUNTRY_REGIONS[scope].find(
+      (opt) => normalizeText(opt.value) === normRegion || normalizeText(opt.label) === normRegion
+    );
+    if (match) return match.aliases.map(normalizeText);
+  }
+
+  for (const options of Object.values(COUNTRY_REGIONS)) {
+    const match = options.find(
+      (opt) => normalizeText(opt.value) === normRegion || normalizeText(opt.label) === normRegion
+    );
+    if (match) return match.aliases.map(normalizeText);
+  }
+
+  return [normRegion];
+}
+
+function matchesRegion(station: RadioStation, region: string, scope: RegionScope): boolean {
+  const aliases = getRegionAliases(region, scope);
+  if (aliases.length === 0) return true;
+
   const haystack = normalizeText(
     `${station.state} ${station.name} ${station.tags.join(' ')}`
   );
@@ -341,15 +429,18 @@ export async function searchStations(
     fetchFromRadioBrowser<RawRadioBrowserStation[]>('/stations/search', baseParams, signal),
   ];
 
-  if (region.trim() && scope === 'CO') {
+  if (region.trim() && scope !== 'GLOBAL') {
+    const regionAliases = getRegionAliases(region, scope);
+    const primaryQueryTerm = regionAliases[0] ?? region.trim();
+
     const regionNameParams = buildSearchParams({
-      countrycode: 'CO',
-      name: region.trim(),
+      countrycode: scope,
+      name: primaryQueryTerm,
       offset: offsetStr,
     });
     const regionStateParams = buildSearchParams({
-      countrycode: 'CO',
-      state: region.trim(),
+      countrycode: scope,
+      state: primaryQueryTerm,
       offset: offsetStr,
     });
     requests.push(
@@ -397,7 +488,7 @@ export async function searchStations(
   );
 
   const filtered = sanitized
-    .filter((station) => matchesRegion(station, region))
+    .filter((station) => matchesRegion(station, region, scope))
     .filter((station) => matchesTag(station, tag))
     .filter((station) => matchesQuery(station, trimmedQuery))
     .sort((a, b) => b.clicks - a.clicks);
