@@ -1,3 +1,4 @@
+import { CURATED_STATIONS } from '../data/curatedStations';
 import type {
   RadioStation,
   RawRadioBrowserStation,
@@ -411,15 +412,28 @@ function matchesTag(station: RadioStation, tag: string): boolean {
   return aliases.some((alias) => haystack.includes(alias));
 }
 
+function normalizeStreamUrl(url: string): string {
+  return url.trim().toLowerCase().replace(/\/+$/, '');
+}
+
+function getCuratedStationsForScope(scope: RegionScope): RadioStation[] {
+  return CURATED_STATIONS.filter(
+    (station) =>
+      isValidSecureStreamUrl(station.streamUrl) &&
+      (scope === 'GLOBAL' || station.countryCode.toUpperCase() === scope)
+  );
+}
+
 function deduplicateStations(stations: RadioStation[]): RadioStation[] {
   const seenIds = new Set<string>();
   const seenUrls = new Set<string>();
   const result: RadioStation[] = [];
 
   for (const station of stations) {
-    if (seenIds.has(station.id) || seenUrls.has(station.streamUrl)) continue;
+    const normUrl = normalizeStreamUrl(station.streamUrl);
+    if (seenIds.has(station.id) || seenUrls.has(normUrl)) continue;
     seenIds.add(station.id);
-    seenUrls.add(station.streamUrl);
+    seenUrls.add(normUrl);
     result.push(station);
   }
 
@@ -462,11 +476,11 @@ async function fetchCountryCatalog(
   );
 
   const rawList = Array.isArray(data) ? data : [];
-  const stations = deduplicateStations(
-    rawList
-      .map((item) => sanitizeStation(item))
-      .filter((station): station is RadioStation => station !== null)
-  );
+  const remoteSanitized = rawList
+    .map((item) => sanitizeStation(item))
+    .filter((station): station is RadioStation => station !== null);
+  const curated = offset === 0 ? getCuratedStationsForScope(countryCode) : [];
+  const stations = deduplicateStations([...curated, ...remoteSanitized]);
 
   const entry: CountryCatalogEntry = {
     expiresAt: Date.now() + CACHE_TTL_MS,
@@ -631,7 +645,9 @@ export async function searchStations(
     }
   }
 
-  const combined = deduplicateStations([...baseStations, ...remoteStations]);
+  const globalCurated =
+    scope === 'GLOBAL' && offset === 0 ? getCuratedStationsForScope('GLOBAL') : [];
+  const combined = deduplicateStations([...globalCurated, ...baseStations, ...remoteStations]);
 
   const filtered = rankStationsByQuery(
     combined

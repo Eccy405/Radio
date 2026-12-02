@@ -111,6 +111,9 @@
 19. **Sugerencia de búsqueda en todo el país en estado vacío:**
     - Añadido `countCountryWideMatches(scope, query)` en `src/services/radioBrowser.ts` sobre `countryCatalogCache` (0 llamadas extra a la API).
     - En `src/App.tsx`, cuando una búsqueda con filtro de región o género activo devuelve `0` emisoras, muestra el botón principal **"Buscar «[query]» en todo [País] (N)"** que limpia únicamente `region` y `tag` conservando el texto buscado, manteniendo **Ver todas** y **Buscar en Global** como acciones secundarias.
+20. **Catálogo local curado de emisoras HTTPS (`src/data/curatedStations.ts`):**
+    - Creado `CURATED_STATIONS: RadioStation[]` con soporte para emisoras verificadas ausentes en Radio Browser, iniciando con **Caracol Radio Medellín - 90.3 FM / 750 AM** (`curated-co-caracol-medellin`, `AAC+`, `32 kbps`, `isHls: false`).
+    - `src/services/radioBrowser.ts` fusiona transparentemente las emisoras curadas por país (y en `GLOBAL`) antes de aplicar filtros de región, género y `rankStationsByQuery`, deduplicando por `id` y por `streamUrl` normalizada.
 
 ---
 
