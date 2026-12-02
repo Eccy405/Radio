@@ -4,6 +4,9 @@
   "version": "1.2.0",
   "type": "module",
   "description": "Reproductor de radio online minimalista, ultrarrápido y privado.",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

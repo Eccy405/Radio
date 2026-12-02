@@ -39,7 +39,20 @@ Nexo FM aplica controles estrictos en cada consulta a la API pública de **Radio
 3. **Sanitización en el cliente:** acepta únicamente streams cuya propiedad `url_resolved` comience con `https://`, tenga `ssl_error === 0` y no termine en listas `.m3u`, `.m3u8` o `.pls`.
 4. **Cero peticiones a terceros por favicons:** nunca renderiza URLs externas de `favicon` en etiquetas `<img>`. Cada emisora genera una insignia/dial FM local determinista en `StationBadge.tsx`.
 5. **Metadatos seguros:** nombre, ubicación y etiquetas se sanitizan y renderizan como texto plano sin inyección HTML.
-6. **Blindaje CSP para despliegue estático (`public/_headers`):** incluye `Content-Security-Policy` estricta que bloquea imágenes externas (`img-src 'self' data: blob:; object-src 'none';`), habilita streams HTTPS (`media-src https: blob:`) y consultas a Radio Browser (`connect-src 'self' https://*.api.radio-browser.info https:`).
+6. **Blindaje CSP para despliegue estático (`vercel.json` y `public/_headers`):** incluye `Content-Security-Policy` estricta que bloquea imágenes externas (`img-src 'self' data: blob:; object-src 'none';`), habilita streams HTTPS (`media-src https: blob:`) y consultas a Radio Browser (`connect-src 'self' https://*.api.radio-browser.info https:`).
+
+---
+
+## Despliegue en Vercel
+
+El proyecto está listo para despliegue directo en **Vercel** mediante [`vercel.json`](./vercel.json):
+
+1. Importa el repositorio `https://github.com/Eccy405/Radio.git` en [Vercel](https://vercel.com/new).
+2. Vercel detectará automáticamente:
+   - **Framework Preset:** Vite
+   - **Build Command:** `npm run build`
+   - **Output Directory:** `dist`
+3. No requiere variables de entorno. Las cabeceras CSP, caché de `assets/`, `manifest.webmanifest`, `sw.js` y el *rewrite* SPA se aplican automáticamente desde `vercel.json`.
 
 ---
 

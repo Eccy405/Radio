@@ -76,7 +76,7 @@
     - **Emisora personalizada HTTPS (`src/utils/favoritesSchema.ts`, `src/components/FavoritesSidebar.tsx`):** añadido `createCustomStation()` reutilizando la validación estricta (`https://`, sin `.m3u`/`.pls`, texto plano) y formulario compacto en la barra lateral de Favoritos con etiqueta discreta `Manual` (`isCustom: true`).
     - **Visualizador en reposo (`src/components/AudioVisualizer.tsx`):** en estado `paused`/`idle` (y especialmente con emisora cargada) dibuja barras mínimas tenues con perfil suave y se redibuja ante `ResizeObserver`, evitando un recuadro vacío.
     - **Favicon SVG y PWA ligera (`public/favicon.svg`, `public/manifest.webmanifest`, `public/sw.js`, `index.html`, `src/main.tsx`, `src/vite-env.d.ts`):** ícono vectorial propio, manifiesto instalable y Service Worker minimalista (registrado solo en producción) que **nunca** intercepta ni cachea peticiones externas (ni streams de audio ni APIs de Radio Browser).
-    - **Blindaje estático (`public/_headers`):** política `Content-Security-Policy` estricta (`img-src 'self' data: blob:; object-src 'none'; media-src https: blob:; connect-src 'self' https://*.api.radio-browser.info https:;`) más `X-Content-Type-Options`, `Referrer-Policy` y `Permissions-Policy`.
+    - **Blindaje estático (`public/_headers` y `vercel.json`):** política `Content-Security-Policy` estricta (`img-src 'self' data: blob:; object-src 'none'; media-src https: blob:; connect-src 'self' https://*.api.radio-browser.info https:;`) más `X-Content-Type-Options`, `Referrer-Policy` y `Permissions-Policy`. `vercel.json` añade además rewrites SPA, caché inmutable para `/assets/*`, `no-cache` para `/sw.js` y `Content-Type` para `/manifest.webmanifest`. `"engines": { "node": ">=20.0.0" }` en `package.json`.
 
 ---
 
