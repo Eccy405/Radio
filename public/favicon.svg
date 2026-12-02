@@ -1,27 +1,42 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="nexo-neon" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+    <linearGradient id="bd-neon" x1="10" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#22d3ee" />
-      <stop offset="52%" stop-color="#a855f7" />
+      <stop offset="50%" stop-color="#a855f7" />
       <stop offset="100%" stop-color="#ec4899" />
     </linearGradient>
-    <radialGradient id="nexo-glow" cx="32" cy="32" r="28" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.22" />
+    <linearGradient id="bd-dragon" x1="14" y1="14" x2="46" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#18181f" />
+      <stop offset="100%" stop-color="#09090b" />
+    </linearGradient>
+    <radialGradient id="bd-aura" cx="32" cy="32" r="29" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a855f7" stop-opacity="0.26" />
+      <stop offset="65%" stop-color="#22d3ee" stop-opacity="0.08" />
       <stop offset="100%" stop-color="#09090b" stop-opacity="0" />
     </radialGradient>
   </defs>
 
+  <!-- Base nocturna redondeada -->
   <rect x="2" y="2" width="60" height="60" rx="16" fill="#09090b" />
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#nexo-glow)" />
-  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="url(#nexo-neon)" stroke-opacity="0.45" stroke-width="1.5" />
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bd-aura)" />
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="url(#bd-neon)" stroke-opacity="0.5" stroke-width="1.5" />
 
-  <!-- Arcos estilo dial/ondas FM -->
-  <path d="M16 40C12.5 35.2 12.5 28.8 16 24" stroke="#22d3ee" stroke-width="2.6" stroke-linecap="round" opacity="0.85" />
-  <path d="M48 24C51.5 28.8 51.5 35.2 48 40" stroke="#ec4899" stroke-width="2.6" stroke-linecap="round" opacity="0.85" />
+  <!-- Silueta estilizada de cabeza de dragón oscuro con contorno neón -->
+  <path
+    d="M17 48C17.8 39.5 19.5 34.5 16.5 28.5C15.2 25.8 14.5 21.5 15.8 16.5C18.5 18.8 20.8 20.6 23.2 22C23.5 18.2 25.4 14.8 29 12.5C28.8 16.2 29.8 18.8 32 20.8C36.8 21.4 41.2 23.8 44.5 27.6L47.5 30.8C44.4 31.8 41.2 32.1 38.2 31.4L42.8 35.6C38.8 36.8 34.6 36.5 31.4 34.8C29.4 38.2 29.4 43.2 31.2 48.2C26.4 47.4 21.5 47.2 17 48Z"
+    fill="url(#bd-dragon)"
+    stroke="url(#bd-neon)"
+    stroke-width="2"
+    stroke-linejoin="round"
+    stroke-linecap="round"
+  />
 
-  <!-- Barras ecualizador / onda central -->
-  <rect x="21" y="26" width="3.5" height="12" rx="1.75" fill="#22d3ee" />
-  <rect x="27.25" y="19" width="3.5" height="26" rx="1.75" fill="url(#nexo-neon)" />
-  <rect x="33.5" y="23" width="3.5" height="18" rx="1.75" fill="url(#nexo-neon)" />
-  <rect x="39.75" y="27" width="3.5" height="10" rx="1.75" fill="#ec4899" />
+  <!-- Cresta interna y ojo neón -->
+  <path d="M22.5 27.2L29.5 25.6L26.2 29.6" stroke="#22d3ee" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="33.5" cy="26.5" r="2" fill="#22d3ee" />
+
+  <!-- Ondas de radio FM neón irradiando hacia la derecha -->
+  <path d="M46.5 20.5C50.2 24.4 51.8 29.5 50.8 34.8" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round" opacity="0.9" />
+  <path d="M50.5 16C55.8 21.6 58 29.2 56.4 37.2" stroke="#ec4899" stroke-width="2.2" stroke-linecap="round" opacity="0.85" />
+  <path d="M44 41.5C47.5 41.2 50.8 39.8 53.5 37.5" stroke="#a855f7" stroke-width="1.8" stroke-linecap="round" opacity="0.75" />
 </svg>

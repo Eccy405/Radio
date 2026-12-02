@@ -1,7 +1,7 @@
 {
-  "name": "Nexo FM",
-  "short_name": "Nexo FM",
-  "description": "Reproductor de radio online minimalista, ultrarrápido y privado sin anuncios ni rastreadores.",
+  "name": "Black Dragon FM",
+  "short_name": "Black Dragon",
+  "description": "Black Dragon FM — Reproductor de radio online minimalista, ultrarrápido y privado sin anuncios ni rastreadores.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

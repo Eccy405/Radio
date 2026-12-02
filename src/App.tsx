@@ -4,7 +4,6 @@ import {
   Heart,
   Loader2,
   MapPin,
-  Radio,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -26,8 +25,8 @@ import {
 } from './services/radioBrowser';
 import type { RadioStation, RegionScope } from './types/radio';
 
-const FAVORITES_KEY = 'nexo-fm:favorites';
-const RECENT_KEY = 'nexo-fm:recent';
+const FAVORITES_KEY = 'black-dragon-fm:favorites';
+const RECENT_KEY = 'black-dragon-fm:recent';
 const MAX_RECENT = 20;
 
 const COUNTRY_OPTIONS: readonly { code: RegionScope; label: string; short: string }[] = [
@@ -325,12 +324,16 @@ export function App() {
       <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#09090b]/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-400/20 via-fuchsia-500/20 to-purple-600/20 text-cyan-300 ring-1 ring-cyan-400/35 shadow-[0_0_20px_rgba(34,211,238,0.18)]">
-              <Radio className="h-5 w-5" />
+            <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-[#09090b] ring-1 ring-cyan-400/35 shadow-[0_0_20px_rgba(34,211,238,0.18)]">
+              <img
+                src="/favicon.svg"
+                alt="Black Dragon FM"
+                className="h-10 w-10"
+              />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight text-white">Nexo FM</h1>
+                <h1 className="text-base font-bold tracking-tight text-white">Black Dragon FM</h1>
                 <span className="hidden items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300 ring-1 ring-emerald-500/20 sm:inline-flex">
                   <ShieldCheck className="h-3 w-3" />
                   HTTPS · 0 Rastreadores

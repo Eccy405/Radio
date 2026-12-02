@@ -1,4 +1,4 @@
-# Nexo FM
+# Black Dragon FM
 
 Reproductor de radio online **minimalista, ultrarrápido y privado** que consume emisoras reales de todo el mundo (con enfoque inicial en **Colombia / Medellín**), diseñado **sin anuncios visuales, sin pop-ups y sin rastreadores externos**.
 
@@ -32,7 +32,7 @@ Reproductor de radio online **minimalista, ultrarrápido y privado** que consume
 
 ## Privacidad y reglas de seguridad
 
-Nexo FM aplica controles estrictos en cada consulta a la API pública de **Radio Browser**:
+Black Dragon FM aplica controles estrictos en cada consulta a la API pública de **Radio Browser**:
 
 1. **Nodos explícitos con failover automático:** `https://de1.api.radio-browser.info/json`, `https://at1.api.radio-browser.info/json` y `https://nl1.api.radio-browser.info/json`.
 2. **Parámetros obligatorios en `/stations/search`:** siempre incluye `lastcheckok=1`, `hidebroken=true`, `order=clickcount`, `reverse=true` y `limit=60`.
@@ -148,11 +148,11 @@ El proyecto incluye en `package.json` un `override` oficial a `@rollup/wasm-node
 
 ## Formato de respaldo JSON (Favoritos)
 
-El archivo exportado (`nexo-fm-favoritos-YYYY-MM-DD.json`) utiliza un esquema versionado validado al importar:
+El archivo exportado (`black-dragon-fm-favorites.json`) utiliza un esquema versionado validado al importar (mantiene retrocompatibilidad con respaldos legados de `nexo-fm`):
 
 ```json
 {
-  "app": "nexo-fm",
+  "app": "black-dragon-fm",
   "version": 1,
   "exportedAt": "2026-12-02T15:30:00.000Z",
   "favorites": [

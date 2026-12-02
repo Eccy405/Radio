@@ -6,9 +6,9 @@ import { getSharedAudioContext, playTuningStatic } from '../utils/radioStatic';
 const CONNECTION_TIMEOUT_MS = 8000;
 const CORS_PROBE_TIMEOUT_MS = 450;
 
-const VOLUME_STORAGE_KEY = 'nexo-fm:volume';
-const STATIC_STORAGE_KEY = 'nexo-fm:static-sfx';
-const LAST_STATION_STORAGE_KEY = 'nexo-fm:last-station';
+const VOLUME_STORAGE_KEY = 'black-dragon-fm:volume';
+const STATIC_STORAGE_KEY = 'black-dragon-fm:static-sfx';
+const LAST_STATION_STORAGE_KEY = 'black-dragon-fm:last-station';
 
 function readStoredLastStation(): RadioStation | null {
   try {
@@ -420,7 +420,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentStation.name,
         artist: location || currentStation.tags.slice(0, 2).join(' · ') || 'Radio en vivo',
-        album: 'Nexo FM',
+        album: 'Black Dragon FM',
       });
     } else {
       navigator.mediaSession.metadata = null;

@@ -112,8 +112,12 @@ export function parseAndValidateFavoritesJson(rawText: string): ImportResult {
     rawList = parsed;
   } else if (parsed && typeof parsed === 'object') {
     const payload = parsed as Record<string, unknown>;
-    if (payload.app !== undefined && payload.app !== 'nexo-fm') {
-      return { valid: false, error: 'El respaldo no pertenece a Nexo FM.' };
+    if (
+      payload.app !== undefined &&
+      payload.app !== 'black-dragon-fm' &&
+      payload.app !== 'nexo-fm'
+    ) {
+      return { valid: false, error: 'El respaldo no pertenece a Black Dragon FM.' };
     }
     if (payload.version !== undefined && payload.version !== 1) {
       return { valid: false, error: 'Versión de esquema de respaldo no soportada.' };
@@ -153,7 +157,7 @@ export function parseAndValidateFavoritesJson(rawText: string): ImportResult {
 
 export function exportFavoritesToJson(favorites: RadioStation[]): void {
   const payload: FavoritesBackupPayload = {
-    app: 'nexo-fm',
+    app: 'black-dragon-fm',
     version: 1,
     exportedAt: new Date().toISOString(),
     favorites,
@@ -162,9 +166,8 @@ export function exportFavoritesToJson(favorites: RadioStation[]): void {
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
-  const dateStamp = new Date().toISOString().slice(0, 10);
   anchor.href = url;
-  anchor.download = `nexo-fm-favoritos-${dateStamp}.json`;
+  anchor.download = 'black-dragon-fm-favorites.json';
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();

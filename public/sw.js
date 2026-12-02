@@ -1,7 +1,7 @@
-// Nexo FM — Service Worker minimalista (solo mismo origen)
+// Black Dragon FM — Service Worker minimalista (solo mismo origen)
 // REGLA ESTRICTA: Nunca interceptar ni cachear peticiones externas (ni streams de audio ni Radio Browser API).
 
-const SHELL_CACHE = 'nexo-fm-shell-v1';
+const SHELL_CACHE = 'black-dragon-fm-static-v1';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

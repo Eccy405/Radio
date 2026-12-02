@@ -149,7 +149,7 @@ export function PlayerConsole({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <p className="truncate text-sm font-semibold text-white">
-                {station ? station.name : 'Nexo FM · En espera'}
+                {station ? station.name : 'Black Dragon FM · En espera'}
               </p>
               {status === 'connecting' && (
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-300 ring-1 ring-amber-400/25">
@@ -402,7 +402,7 @@ export function PlayerConsole({
               step={0.01}
               value={isMuted ? 0 : volume}
               onChange={(e) => onVolumeChange(Number(e.target.value))}
-              className="nexo-slider hidden w-20 md:block"
+              className="bd-slider hidden w-20 md:block"
               aria-label="Control de volumen"
             />
           </div>

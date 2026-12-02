@@ -49,7 +49,7 @@ export type PlaybackStatus = 'idle' | 'connecting' | 'playing' | 'paused' | 'err
 export type VisualizerMode = 'idle' | 'realtime' | 'reactive';
 
 export interface FavoritesBackupPayload {
-  app: 'nexo-fm';
+  app: 'black-dragon-fm';
   version: 1;
   exportedAt: string;
   favorites: RadioStation[];

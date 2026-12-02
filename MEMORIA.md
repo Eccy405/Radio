@@ -1,4 +1,4 @@
-# MEMORIA DEL PROYECTO — Nexo FM
+# MEMORIA DEL PROYECTO — Black Dragon FM
 
 > **Propósito de este archivo:** Registrar el historial completo, las decisiones de arquitectura, los contratos de datos, las restricciones de seguridad y el estado actual del entorno para que cualquier agente o desarrollador que retome el proyecto pueda continuar sin perder contexto ni romper invariantes.
 
@@ -6,7 +6,7 @@
 
 ## 1. Resumen ejecutivo
 
-- **Proyecto:** Nexo FM — Reproductor de radio online minimalista, ultrarrápido y privado.
+- **Proyecto:** Black Dragon FM *(anteriormente Nexo FM)* — Reproductor de radio online minimalista, ultrarrápido y privado.
 - **Enfoque inicial:** Emisoras verificadas de **Colombia / Medellín** (`countrycode=CO`) con conmutador a modo **Global**.
 - **Principio rector:** Cero anuncios visuales, cero pop-ups, cero rastreadores externos y cero peticiones a dominios de terceros para imágenes/favicons.
 - **Repositorio remoto:** `https://github.com/Eccy405/Radio.git`
@@ -46,13 +46,13 @@
    - Implementado efecto de estática FM sintética (`playTuningStatic`) con `AudioBuffer` de ruido blanco + filtro pasabanda (`1750 Hz`, `Q = 1.15`).
    - Integrado `navigator.mediaSession` con metadatos de texto plano y acciones (`play`, `pause`, `stop`, `previoustrack`, `nexttrack`), sin `artwork` externo.
 5. **Persistencia y respaldo JSON (`src/hooks/useLocalStorage.ts`, `src/utils/favoritesSchema.ts`):**
-   - Claves en `localStorage`:
-     - `nexo-fm:favorites` (`RadioStation[]`)
-     - `nexo-fm:recent` (`RadioStation[]`, máximo 20)
-     - `nexo-fm:last-station` (`RadioStation`, restaurada en estado `'paused'` sin autoplay)
-     - `nexo-fm:volume` (`number` entre `0` y `1`)
-     - `nexo-fm:static-sfx` (`'true' | 'false'`)
-   - Exportación/importación `.json` con esquema `{ app: 'nexo-fm', version: 1, exportedAt, favorites }` y validación estricta de cada registro (revalida HTTPS y bloquea `.m3u`/`.pls`).
+   - Claves vigentes en `localStorage` (con migración silenciosa automática desde `nexo-fm:*` en `src/utils/storageMigration.ts`):
+     - `black-dragon-fm:favorites` (`RadioStation[]`)
+     - `black-dragon-fm:recent` (`RadioStation[]`, máximo 20)
+     - `black-dragon-fm:last-station` (`RadioStation`, restaurada en estado `'paused'` sin autoplay)
+     - `black-dragon-fm:volume` (`number` entre `0` y `1`)
+     - `black-dragon-fm:static-sfx` (`'true' | 'false'`)
+   - Exportación/importación `.json` (`black-dragon-fm-favorites.json`) con esquema `{ app: 'black-dragon-fm', version: 1, exportedAt, favorites }` (retrocompatible al importar con `app: 'nexo-fm'`) y validación estricta de cada registro (revalida HTTPS y bloquea `.m3u`/`.pls`).
 6. **Interfaz nocturna y orquestación (`src/App.tsx`, `src/components/*`, `src/index.css`):**
    - Estética oscura (`#09090b` / `#121216`) con acentos neón cian/fucsia.
    - `StationBadge.tsx` genera avatares deterministas con hash FNV-1a (detecta frecuencias FM como `99.9` en el nombre o usa iniciales).
@@ -77,6 +77,11 @@
     - **Visualizador en reposo (`src/components/AudioVisualizer.tsx`):** en estado `paused`/`idle` (y especialmente con emisora cargada) dibuja barras mínimas tenues con perfil suave y se redibuja ante `ResizeObserver`, evitando un recuadro vacío.
     - **Favicon SVG y PWA ligera (`public/favicon.svg`, `public/manifest.webmanifest`, `public/sw.js`, `index.html`, `src/main.tsx`, `src/vite-env.d.ts`):** ícono vectorial propio, manifiesto instalable y Service Worker minimalista (registrado solo en producción) que **nunca** intercepta ni cachea peticiones externas (ni streams de audio ni APIs de Radio Browser).
     - **Blindaje estático (`public/_headers` y `vercel.json`):** política `Content-Security-Policy` estricta (`img-src 'self' data: blob:; object-src 'none'; media-src https: blob:; connect-src 'self' https://*.api.radio-browser.info https:;`) más `X-Content-Type-Options`, `Referrer-Policy` y `Permissions-Policy`. `vercel.json` añade además rewrites SPA, caché inmutable para `/assets/*`, `no-cache` para `/sw.js` y `Content-Type` para `/manifest.webmanifest`. `"engines": { "node": ">=20.0.0" }` en `package.json`.
+11. **Rebranding oficial a Black Dragon FM:**
+    - Renombrado oficial en `package.json` (`black-dragon-fm`), `index.html`, `src/App.tsx`, `src/components/PlayerConsole.tsx`, `src/hooks/useRadioPlayer.ts` (`MediaSession`), `src/types/radio.ts`, `src/utils/favoritesSchema.ts` (`black-dragon-fm-favorites.json`, retrocompatible al importar con `nexo-fm`), `README.md` y `MEMORIA.md`.
+    - Rediseño desde cero de `public/favicon.svg` (silueta estilizada de dragón oscuro + ondas FM neón) integrado también en el header como recurso local del mismo origen (`/favicon.svg`).
+    - Actualizados `public/manifest.webmanifest` (`Black Dragon FM` / `Black Dragon`) y `public/sw.js` (`black-dragon-fm-static-v1`), manteniendo intacta la regla de nunca interceptar peticiones externas ni streams de audio.
+    - Migración silenciosa de `localStorage` en `src/utils/storageMigration.ts` ejecutada en `src/main.tsx` antes del render inicial (`nexo-fm:*` -> `black-dragon-fm:*`) para conservar favoritos, emisoras personalizadas y preferencias.
 
 ---
 
@@ -95,7 +100,7 @@ Definidos en `src/types/radio.ts`:
 - **`VisualizerMode`:** `'idle' | 'realtime' | 'reactive'`
 - **`RegionScope`:** `'GLOBAL' | 'CO' | 'ES' | 'MX' | 'AR' | 'US' | 'JP'`
 - **`SleepTimerMinutes`:** `0 | 15 | 30 | 60`
-- **`FavoritesBackupPayload`:** `{ app: 'nexo-fm', version: 1, exportedAt: string, favorites: RadioStation[] }`
+- **`FavoritesBackupPayload`:** `{ app: 'black-dragon-fm', version: 1, exportedAt: string, favorites: RadioStation[] }`
 
 ---
 

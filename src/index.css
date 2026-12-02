@@ -33,20 +33,20 @@
 }
 
 /* Control de volumen minimalista neón */
-input[type="range"].nexo-slider {
+input[type="range"].bd-slider {
   -webkit-appearance: none;
   appearance: none;
   background: transparent;
   cursor: pointer;
 }
 
-input[type="range"].nexo-slider::-webkit-slider-runnable-track {
+input[type="range"].bd-slider::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.14);
 }
 
-input[type="range"].nexo-slider::-webkit-slider-thumb {
+input[type="range"].bd-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   height: 12px;
@@ -58,17 +58,17 @@ input[type="range"].nexo-slider::-webkit-slider-thumb {
   transition: transform 0.15s ease;
 }
 
-input[type="range"].nexo-slider::-webkit-slider-thumb:hover {
+input[type="range"].bd-slider::-webkit-slider-thumb:hover {
   transform: scale(1.2);
 }
 
-input[type="range"].nexo-slider::-moz-range-track {
+input[type="range"].bd-slider::-moz-range-track {
   height: 4px;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.14);
 }
 
-input[type="range"].nexo-slider::-moz-range-thumb {
+input[type="range"].bd-slider::-moz-range-thumb {
   height: 12px;
   width: 12px;
   border: none;
