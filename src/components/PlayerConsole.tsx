@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  Headphones,
   Heart,
   Loader2,
   Moon,
@@ -34,6 +35,8 @@ interface PlayerConsoleProps {
   volume: number;
   isMuted: boolean;
   staticEnabled: boolean;
+  isMono: boolean;
+  canToggleMono: boolean;
   isFavorite: boolean;
   canNavigate: boolean;
   sleepTimerMinutes: SleepTimerMinutes;
@@ -48,6 +51,7 @@ interface PlayerConsoleProps {
   onVolumeChange: (vol: number) => void;
   onToggleMute: () => void;
   onToggleStatic: () => void;
+  onToggleMono: () => void;
   onToggleFavorite: (station: RadioStation) => void;
 }
 
@@ -60,6 +64,8 @@ export function PlayerConsole({
   volume,
   isMuted,
   staticEnabled,
+  isMono,
+  canToggleMono,
   isFavorite,
   canNavigate,
   sleepTimerMinutes,
@@ -74,6 +80,7 @@ export function PlayerConsole({
   onVolumeChange,
   onToggleMute,
   onToggleStatic,
+  onToggleMono,
   onToggleFavorite,
 }: PlayerConsoleProps) {
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
@@ -100,6 +107,12 @@ export function PlayerConsole({
   const location = station
     ? [station.state, station.country].filter(Boolean).join(', ')
     : 'Selecciona una emisora o pulsa Sintonizar al azar';
+
+  const monoTooltip = !canToggleMono
+    ? 'Disponible en streams compatibles con procesamiento de audio'
+    : isMono
+      ? 'Modo Mono activado (mezcla L+R en ambos audífonos)'
+      : 'Activar modo Mono (mezcla L+R en ambos audífonos)';
 
   return (
     <footer
@@ -284,6 +297,30 @@ export function PlayerConsole({
             </button>
             <button
               type="button"
+              onClick={onToggleMono}
+              disabled={!canToggleMono}
+              className={`flex h-9 items-center justify-center gap-1 rounded-xl px-2 font-mono text-[10px] transition ${
+                !canToggleMono
+                  ? 'cursor-not-allowed bg-zinc-950/60 text-zinc-600 opacity-45 ring-1 ring-white/5'
+                  : isMono
+                    ? 'bg-violet-500/20 text-violet-200 ring-1 ring-violet-400/35'
+                    : 'bg-zinc-950/60 text-zinc-400 ring-1 ring-white/5 hover:bg-violet-500/10 hover:text-violet-200'
+              }`}
+              aria-label={
+                canToggleMono
+                  ? isMono
+                    ? 'Desactivar modo Mono'
+                    : 'Activar modo Mono'
+                  : 'Modo Mono no disponible en este stream'
+              }
+              aria-pressed={canToggleMono ? isMono : false}
+              title={monoTooltip}
+            >
+              <Headphones className="h-3.5 w-3.5" />
+              <span>Mono</span>
+            </button>
+            <button
+              type="button"
               onClick={onToggleMute}
               className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-300 hover:bg-white/10"
               aria-label={isMuted ? 'Activar sonido' : 'Silenciar'}
@@ -385,6 +422,31 @@ export function PlayerConsole({
             >
               <Waves className="h-3.5 w-3.5" />
               <span>Dial FX</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleMono}
+              disabled={!canToggleMono}
+              className={`hidden h-8 items-center justify-center gap-1 rounded-lg px-2 font-mono text-[11px] transition md:inline-flex ${
+                !canToggleMono
+                  ? 'cursor-not-allowed bg-zinc-950/60 text-zinc-600 opacity-45 ring-1 ring-white/5'
+                  : isMono
+                    ? 'bg-violet-500/20 text-violet-200 ring-1 ring-violet-400/35'
+                    : 'bg-zinc-950/60 text-zinc-400 ring-1 ring-white/5 hover:bg-violet-500/10 hover:text-violet-200'
+              }`}
+              aria-label={
+                canToggleMono
+                  ? isMono
+                    ? 'Desactivar modo Mono'
+                    : 'Activar modo Mono'
+                  : 'Modo Mono no disponible en este stream'
+              }
+              aria-pressed={canToggleMono ? isMono : false}
+              title={monoTooltip}
+            >
+              <Headphones className="h-3.5 w-3.5" />
+              <span>Mono</span>
             </button>
 
             <button

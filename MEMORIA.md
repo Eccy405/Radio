@@ -52,6 +52,7 @@
      - `black-dragon-fm:last-station` (`RadioStation`, restaurada en estado `'paused'` sin autoplay)
      - `black-dragon-fm:volume` (`number` entre `0` y `1`)
      - `black-dragon-fm:static-sfx` (`'true' | 'false'`)
+     - `black-dragon-fm:mono` (`'true' | 'false'`, por defecto `'false'`)
    - Exportación/importación `.json` (`black-dragon-fm-favorites.json`) con esquema `{ app: 'black-dragon-fm', version: 1, exportedAt, favorites }` (retrocompatible al importar con `app: 'nexo-fm'`) y validación estricta de cada registro (revalida HTTPS y bloquea `.m3u`/`.pls`).
 6. **Interfaz nocturna y orquestación (`src/App.tsx`, `src/components/*`, `src/index.css`):**
    - Estética oscura (`#09090b` / `#121216`) con acentos neón cian/fucsia.
@@ -118,6 +119,11 @@
     - **`navigator.mediaSession` completo (`src/hooks/useRadioPlayer.ts`):** `metadata` actualizado con `title`, `artist` (`ciudad, país` o `Black Dragon FM`), `album` (`Black Dragon FM · En vivo`) y `artwork` exclusivamente con íconos PNG locales resueltos sobre `window.location.origin` (`192x192`, `maskable 512x512`, `512x512`), `playbackState` sincronizado y action handlers defensivos (`play`, `pause`, `stop`, `previoustrack`, `nexttrack`).
     - **Resiliencia en segundo plano y red móvil (`src/hooks/useRadioPlayer.ts`, `src/components/AudioVisualizer.tsx`):** `AudioVisualizer` detiene el bucle `requestAnimationFrame` cuando `document.visibilityState === 'hidden'` y lo reanuda al volver a `'visible'`. Los `<audio>` usan `playsInline`, en segundo plano (cambio de emisora por Bluetooth/pantalla bloqueada) se usa `plainAudioRef` sin `AudioContext`, al volver a primer plano se reanuda `AudioContext` si estaba suspendido, y ante cortes/cambios de red (`offline` → `online`) reconecta automáticamente hasta 2 veces antes de mostrar error definitivo.
     - **Pulido nativo y manifiesto TWA/APK (`index.html`, `src/index.css`, `src/App.tsx`, `src/components/PlayerConsole.tsx`, `public/manifest.webmanifest`, `public/sw.js`):** añadido `viewport-fit=cover`, safe-areas `env(safe-area-inset-top/bottom)`, `overscroll-behavior-y: contain`, `touch-action: manipulation` y `select-none` en consola; generados `public/black-dragon-icon-192.png` y `public/black-dragon-icon-maskable-512.png`; manifiesto completado (`id`, `orientation: "portrait-primary"`, íconos `any` y `maskable`) y Service Worker subido a `black-dragon-fm-static-v5`.
+22. **Blindaje de canales Web Audio y modo Mono opcional (`src/hooks/useRadioPlayer.ts`, `src/components/PlayerConsole.tsx`, `src/App.tsx`):**
+    - Configurado `channelInterpretation = 'speakers'` en `source`, `analyser`, `outputGainNode` y `audioContext.destination` (con `channelCount = Math.min(2, audioContext.destination.maxChannelCount)`).
+    - Insertado `outputGainNode` (`GainNode` dedicado) entre `analyser` y `audioContext.destination` para controlar la mezcla estéreo/mono (`channelCount = 1`, `channelCountMode = 'explicit'` y compensación suave `1.1` en modo Mono; `channelCount = 2`, `channelCountMode = 'max'` y ganancia `1.0` en estéreo).
+    - Expuestos `isMono` (persistido en `black-dragon-fm:mono`), `toggleMono()` y `canToggleMono` (`true` solo cuando el stream activo pasa por Web Audio / CORS), reaplicando el enrutamiento al cambiar de emisora y al reanudar tras `visibilitychange`.
+    - Añadido botón compacto **`Mono`** junto a `Dial FX` en `PlayerConsole.tsx` (escritorio y móvil), atenuado/deshabilitado con tooltip explicativo cuando la emisora corre en fallback directo sin CORS.
 
 ---
 

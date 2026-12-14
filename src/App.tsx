@@ -770,6 +770,8 @@ export function App() {
         volume={player.volume}
         isMuted={player.isMuted}
         staticEnabled={player.staticEnabled}
+        isMono={player.isMono}
+        canToggleMono={player.canToggleMono}
         isFavorite={player.currentStation ? favoriteIds.has(player.currentStation.id) : false}
         canNavigate={navPool.length > 0}
         sleepTimerMinutes={sleepTimer.selectedMinutes}
@@ -784,6 +786,7 @@ export function App() {
         onVolumeChange={player.setVolume}
         onToggleMute={player.toggleMute}
         onToggleStatic={player.toggleStaticEnabled}
+        onToggleMono={player.toggleMono}
         onToggleFavorite={handleToggleFavorite}
       />
     </div>

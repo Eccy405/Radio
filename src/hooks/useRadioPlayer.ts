@@ -16,7 +16,9 @@ const RECONNECT_BASE_DELAY_MS = 1600;
 
 const VOLUME_STORAGE_KEY = 'black-dragon-fm:volume';
 const STATIC_STORAGE_KEY = 'black-dragon-fm:static-sfx';
+const MONO_STORAGE_KEY = 'black-dragon-fm:mono';
 const LAST_STATION_STORAGE_KEY = 'black-dragon-fm:last-station';
+const MONO_GAIN_COMPENSATION = 1.1;
 
 function readStoredLastStation(): RadioStation | null {
   try {
@@ -96,6 +98,15 @@ function readStoredStaticEnabled(): boolean {
   }
 }
 
+function readStoredMonoEnabled(): boolean {
+  try {
+    const raw = window.localStorage.getItem(MONO_STORAGE_KEY);
+    return raw === 'true';
+  } catch {
+    return false;
+  }
+}
+
 async function probeCorsSupport(url: string): Promise<boolean> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), CORS_PROBE_TIMEOUT_MS);
@@ -131,12 +142,15 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
   const [volume, setVolumeState] = useState<number>(readStoredVolume);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [staticEnabled, setStaticEnabledState] = useState<boolean>(readStoredStaticEnabled);
+  const [isMono, setIsMonoState] = useState<boolean>(readStoredMonoEnabled);
+  const [canToggleMono, setCanToggleMono] = useState<boolean>(false);
 
   const plainAudioRef = useRef<HTMLAudioElement | null>(null);
   const corsAudioRef = useRef<HTMLAudioElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const activeEngineRef = useRef<'plain' | 'cors'>('plain');
   const analyserRef = useRef<AnalyserNode | null>(null);
+  const outputGainRef = useRef<GainNode | null>(null);
   const corsSourceConnectedRef = useRef<boolean>(false);
 
   const attemptIdRef = useRef<number>(0);
@@ -154,6 +168,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
   const volumeRef = useRef<number>(volume);
   const isMutedRef = useRef<boolean>(isMuted);
   const staticEnabledRef = useRef<boolean>(staticEnabled);
+  const isMonoRef = useRef<boolean>(isMono);
 
   const onStationPlayedRef = useRef(options.onStationPlayed);
   const onNextRef = useRef(options.onNext);
@@ -181,9 +196,52 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     if (corsAudioRef.current) corsAudioRef.current.volume = effective;
   }, [volume, isMuted]);
 
+  const applyAudioChannelRouting = useCallback((mono: boolean) => {
+    const ctx = getSharedAudioContext();
+    if (ctx) {
+      try {
+        if (ctx.destination.maxChannelCount >= 1) {
+          ctx.destination.channelCount = Math.min(2, ctx.destination.maxChannelCount);
+        }
+        ctx.destination.channelInterpretation = 'speakers';
+      } catch {
+        // Ignorar si el navegador restringe cambios en destination
+      }
+    }
+
+    const analyser = analyserRef.current;
+    if (analyser) {
+      analyser.channelInterpretation = 'speakers';
+    }
+
+    const outputGain = outputGainRef.current;
+    if (!outputGain) return;
+
+    outputGain.channelInterpretation = 'speakers';
+    if (mono) {
+      outputGain.channelCount = 1;
+      outputGain.channelCountMode = 'explicit';
+    } else {
+      outputGain.channelCount = 2;
+      outputGain.channelCountMode = 'max';
+    }
+
+    const targetGain = mono ? MONO_GAIN_COMPENSATION : 1.0;
+    if (ctx) {
+      outputGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.015);
+    } else {
+      outputGain.gain.value = targetGain;
+    }
+  }, []);
+
   useEffect(() => {
     staticEnabledRef.current = staticEnabled;
   }, [staticEnabled]);
+
+  useEffect(() => {
+    isMonoRef.current = isMono;
+    applyAudioChannelRouting(isMono);
+  }, [applyAudioChannelRouting, isMono]);
 
   const clearConnectionTimer = useCallback(() => {
     if (timeoutRef.current !== null) {
@@ -267,6 +325,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
 
       setStatus('error');
       setVisualizerMode('idle');
+      setCanToggleMono(false);
       setErrorMessage(message);
     },
     [clearConnectionTimer, clearReconnectTimer, clearWatchdog, destroyHls, stopAudioElement]
@@ -293,23 +352,50 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
   }, []);
 
   const ensureCorsAnalyser = useCallback(() => {
-    if (corsSourceConnectedRef.current || !corsAudioRef.current) return;
+    if (corsSourceConnectedRef.current || !corsAudioRef.current) {
+      if (corsSourceConnectedRef.current) {
+        applyAudioChannelRouting(isMonoRef.current);
+      }
+      return;
+    }
     const ctx = getSharedAudioContext();
     if (!ctx) return;
 
     try {
+      try {
+        if (ctx.destination.maxChannelCount >= 1) {
+          ctx.destination.channelCount = Math.min(2, ctx.destination.maxChannelCount);
+        }
+        ctx.destination.channelInterpretation = 'speakers';
+      } catch {
+        // Ignorar si el navegador restringe cambios en destination
+      }
+
       const source = ctx.createMediaElementSource(corsAudioRef.current);
+      source.channelInterpretation = 'speakers';
+
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 128;
       analyser.smoothingTimeConstant = 0.82;
+      analyser.channelInterpretation = 'speakers';
+
+      const outputGain = ctx.createGain();
+      outputGain.channelInterpretation = 'speakers';
+
       source.connect(analyser);
-      analyser.connect(ctx.destination);
+      analyser.connect(outputGain);
+      outputGain.connect(ctx.destination);
+
       analyserRef.current = analyser;
+      outputGainRef.current = outputGain;
       corsSourceConnectedRef.current = true;
+
+      applyAudioChannelRouting(isMonoRef.current);
     } catch {
       analyserRef.current = null;
+      outputGainRef.current = null;
     }
-  }, []);
+  }, [applyAudioChannelRouting]);
 
   const attachAudioLifecycle = useCallback(
     (
@@ -334,6 +420,11 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
         clearReconnectTimer();
         setStatus('playing');
         setErrorMessage(null);
+        const hasCorsGraph = engine === 'cors' && Boolean(outputGainRef.current);
+        setCanToggleMono(hasCorsGraph);
+        if (hasCorsGraph) {
+          applyAudioChannelRouting(isMonoRef.current);
+        }
         setVisualizerMode(engine === 'cors' && analyserRef.current ? 'realtime' : 'reactive');
 
         if (!hasRecordedPlay) {
@@ -416,7 +507,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
         failAttempt(attemptId, 'Stream sin audio o incompatible.');
       };
     },
-    [clearConnectionTimer, clearReconnectTimer, clearWatchdog, failAttempt]
+    [applyAudioChannelRouting, clearConnectionTimer, clearReconnectTimer, clearWatchdog, failAttempt]
   );
 
   const startPlaybackOnEngine = useCallback(
@@ -438,10 +529,19 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
 
       if (engine === 'cors') {
         ensureCorsAnalyser();
+        const hasCorsGraph = Boolean(outputGainRef.current);
+        setCanToggleMono(hasCorsGraph);
+        if (hasCorsGraph) {
+          applyAudioChannelRouting(isMonoRef.current);
+        }
         const ctx = getSharedAudioContext();
         if (ctx && ctx.state === 'suspended') {
-          void ctx.resume().catch(() => {});
+          void ctx.resume().then(() => {
+            applyAudioChannelRouting(isMonoRef.current);
+          }).catch(() => {});
         }
+      } else {
+        setCanToggleMono(false);
       }
 
       const fallback =
@@ -466,6 +566,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       });
     },
     [
+      applyAudioChannelRouting,
       attachAudioLifecycle,
       clearWatchdog,
       destroyHls,
@@ -487,6 +588,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       stopAudioElement(corsAudioRef.current);
       stopAudioElement(audio);
       activeEngineRef.current = 'plain';
+      setCanToggleMono(false);
 
       let HlsCtor: typeof Hls;
       try {
@@ -576,6 +678,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       setStatus('connecting');
       setErrorMessage(null);
       setVisualizerMode('idle');
+      setCanToggleMono(false);
 
       timeoutRef.current = window.setTimeout(() => {
         failAttempt(attemptId, 'Stream sin audio o incompatible.');
@@ -674,6 +777,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     setStatus('idle');
     setErrorMessage(null);
     setVisualizerMode('idle');
+    setCanToggleMono(false);
   }, [clearConnectionTimer, clearReconnectTimer, clearWatchdog, destroyHls, stopAudioElement]);
 
   const setVolume = useCallback((nextVolume: number) => {
@@ -698,6 +802,18 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       const next = !prev;
       try {
         window.localStorage.setItem(STATIC_STORAGE_KEY, String(next));
+      } catch {
+        // Ignorar
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleMono = useCallback(() => {
+    setIsMonoState((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(MONO_STORAGE_KEY, String(next));
       } catch {
         // Ignorar
       }
@@ -793,7 +909,13 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       if (statusRef.current === 'playing') {
         const ctx = getSharedAudioContext();
         if (ctx && ctx.state === 'suspended') {
-          void ctx.resume().catch(() => {});
+          void ctx.resume().then(() => {
+            if (activeEngineRef.current === 'cors') {
+              applyAudioChannelRouting(isMonoRef.current);
+            }
+          }).catch(() => {});
+        } else if (activeEngineRef.current === 'cors') {
+          applyAudioChannelRouting(isMonoRef.current);
         }
       }
     };
@@ -816,7 +938,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('online', handleOnline);
     };
-  }, [clearReconnectTimer]);
+  }, [applyAudioChannelRouting, clearReconnectTimer]);
 
   useEffect(() => {
     return () => {
@@ -838,6 +960,8 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     volume,
     isMuted,
     staticEnabled,
+    isMono,
+    canToggleMono,
     tuneStation,
     pause,
     togglePlayPause,
@@ -846,5 +970,6 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     setVolume,
     toggleMute,
     toggleStaticEnabled,
+    toggleMono,
   };
 }
