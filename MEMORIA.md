@@ -53,6 +53,8 @@
      - `black-dragon-fm:volume` (`number` entre `0` y `1`)
      - `black-dragon-fm:static-sfx` (`'true' | 'false'`)
      - `black-dragon-fm:mono` (`'true' | 'false'`, por defecto `'false'`)
+     - `black-dragon-fm:quick-dial` (`QuickDialSlots`, arreglo de 5 posiciones `RadioStation | null`)
+     - `bdfm_catalog_v1_<SCOPE>` (caché persistente stale-while-revalidate por país/Global con timestamp `updatedAt`)
    - Exportación/importación `.json` (`black-dragon-fm-favorites.json`) con esquema `{ app: 'black-dragon-fm', version: 1, exportedAt, favorites }` (retrocompatible al importar con `app: 'nexo-fm'`) y validación estricta de cada registro (revalida HTTPS y bloquea `.m3u`/`.pls`).
 6. **Interfaz nocturna y orquestación (`src/App.tsx`, `src/components/*`, `src/index.css`):**
    - Estética oscura (`#09090b` / `#121216`) con acentos neón cian/fucsia.
@@ -124,6 +126,11 @@
     - Insertado `outputGainNode` (`GainNode` dedicado) entre `analyser` y `audioContext.destination` para controlar la mezcla estéreo/mono (`channelCount = 1`, `channelCountMode = 'explicit'` y compensación suave `1.1` en modo Mono; `channelCount = 2`, `channelCountMode = 'max'` y ganancia `1.0` en estéreo).
     - Expuestos `isMono` (persistido en `black-dragon-fm:mono`), `toggleMono()` y `canToggleMono` (`true` solo cuando el stream activo pasa por Web Audio / CORS), reaplicando el enrutamiento al cambiar de emisora y al reanudar tras `visibilitychange`.
     - Añadido botón compacto **`Mono`** junto a `Dial FX` en `PlayerConsole.tsx` (escritorio y móvil), atenuado/deshabilitado con tooltip explicativo cuando la emisora corre en fallback directo sin CORS.
+23. **Mejoras de calidad de vida y rendimiento móvil previas a APK (`src/hooks/useRadioPlayer.ts`, `src/services/radioBrowser.ts`, `src/components/QuickDial.tsx`, `src/utils/favoritesSchema.ts`, `src/data/curatedStations.ts`, `src/App.tsx`):**
+    - **Reconexión limpia al reanudar (`useRadioPlayer.ts`):** `pause()` detiene la carga del búfer en segundo plano (`destroyHls()` + `stopAudioElement()` sin perder `currentStation`); al reanudar (`togglePlayPause` o `MediaSession.play`), `tuneStation(..., { isResume: true })` fuerza una conexión fresca en vivo (`src` + `load()` o reinicio de `hls.js`), respetando el modo CORS vs. directo conocido (`preferredEngineRef`) y reaplicando `isMono` y volumen.
+    - **Caché persistente stale-while-revalidate (`radioBrowser.ts`, `App.tsx`):** guardado compacto por país/Global bajo `bdfm_catalog_v1_<SCOPE>` con `try/catch` (protección contra `QuotaExceededError`). `getCachedStationsSnapshot()` muestra el catálogo fusionado con `CURATED_STATIONS` al instante sin pantalla de espera, y si supera el TTL de 5 minutos revalida en segundo plano sin interrumpir la reproducción.
+    - **Dial rápido 1–5 (`QuickDial.tsx`, `App.tsx`, `favoritesSchema.ts`, `FavoritesSidebar.tsx`):** barra compacta de 5 memorias fijas (scroll horizontal en móvil, fila única en PC), sintonización inmediata, guardado de la emisora actual al tocar un espacio vacío, botón discreto `×`, atajos de teclado `1`–`5` en PC y persistencia en `black-dragon-fm:quick-dial` incluida de forma retrocompatible en Exportar/Importar JSON (`quickDial`).
+    - **Respaldo de stream (`fallbackStreamUrl`) y plantilla curada (`types/radio.ts`, `curatedStations.ts`, `useRadioPlayer.ts`):** añadido `fallbackStreamUrl?: string` en `RadioStation`; si falla la URL principal, `useRadioPlayer.ts` intenta automáticamente una vez la URL de respaldo (validando `https://`) antes de mostrar error, manteniendo `Caracol Radio Medellín` activa junto con plantilla documentada en `curatedStations.ts`.
 
 ---
 
@@ -135,6 +142,7 @@ Definidos en `src/types/radio.ts`:
   - `id: string` (proveniente de `stationuuid`)
   - `name: string`
   - `streamUrl: string` (proveniente de `url_resolved`, siempre `https://`)
+  - `fallbackStreamUrl?: string` (opcional, siempre `https://`, intento automático único si falla `streamUrl`)
   - `country: string`, `countryCode: string`, `state: string`
   - `tags: string[]` (máx. 6, minúsculas, sanitizadas)
   - `codec: string`, `bitrate: number`, `clicks: number`, `votes: number`, `language: string`, `isHls?: boolean`, `isCustom?: boolean`
@@ -142,7 +150,7 @@ Definidos en `src/types/radio.ts`:
 - **`VisualizerMode`:** `'idle' | 'realtime' | 'reactive'`
 - **`RegionScope`:** `'GLOBAL' | 'CO' | 'ES' | 'MX' | 'AR' | 'US' | 'JP'`
 - **`SleepTimerMinutes`:** `0 | 15 | 30 | 60`
-- **`FavoritesBackupPayload`:** `{ app: 'black-dragon-fm', version: 1, exportedAt: string, favorites: RadioStation[] }`
+- **`FavoritesBackupPayload`:** `{ app: 'black-dragon-fm', version: 1, exportedAt: string, favorites: RadioStation[], quickDial?: (RadioStation | null)[] }`
 
 ---
 

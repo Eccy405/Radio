@@ -19,6 +19,7 @@ const REQUEST_TIMEOUT_MS = 6500;
 export const STATIONS_PAGE_SIZE = 60;
 export const COUNTRY_CATALOG_LIMIT = 300;
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
+const PERSISTENT_CATALOG_PREFIX = 'bdfm_catalog_v1_';
 
 export function getPageSizeForScope(scope: RegionScope): number {
   return scope === 'GLOBAL' ? STATIONS_PAGE_SIZE : COUNTRY_CATALOG_LIMIT;
@@ -38,8 +39,150 @@ interface CountryCatalogEntry {
   hasMore: boolean;
 }
 
+interface PersistentCatalogPayload {
+  updatedAt: number;
+  activeNode: string;
+  hasMore: boolean;
+  stations: RadioStation[];
+}
+
+export interface CachedStationsSnapshot {
+  stations: RadioStation[];
+  activeNode: string;
+  hasMore: boolean;
+  isStale: boolean;
+}
+
 const searchCache = new Map<string, SearchCacheEntry>();
 const countryCatalogCache = new Map<string, CountryCatalogEntry>();
+
+function getPersistentCatalogKey(scope: RegionScope): string {
+  return `${PERSISTENT_CATALOG_PREFIX}${scope}`;
+}
+
+function compactStationForStorage(station: RadioStation): RadioStation {
+  return {
+    id: station.id,
+    name: station.name,
+    streamUrl: station.streamUrl,
+    ...(station.fallbackStreamUrl && isValidSecureStreamUrl(station.fallbackStreamUrl)
+      ? { fallbackStreamUrl: station.fallbackStreamUrl }
+      : {}),
+    country: station.country,
+    countryCode: station.countryCode,
+    state: station.state,
+    tags: station.tags.slice(0, 6),
+    codec: station.codec,
+    bitrate: station.bitrate,
+    clicks: station.clicks,
+    votes: station.votes,
+    language: station.language,
+    ...(station.isHls ? { isHls: true } : {}),
+    ...(station.isCustom ? { isCustom: true } : {}),
+  };
+}
+
+function readPersistentCatalog(
+  scope: RegionScope
+): (PersistentCatalogPayload & { isStale: boolean }) | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(getPersistentCatalogKey(scope));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistentCatalogPayload> | null;
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      typeof parsed.updatedAt !== 'number' ||
+      !Number.isFinite(parsed.updatedAt) ||
+      !Array.isArray(parsed.stations)
+    ) {
+      return null;
+    }
+
+    const validRemote: RadioStation[] = [];
+    for (const item of parsed.stations) {
+      if (!item || typeof item !== 'object') continue;
+      if (
+        typeof item.id !== 'string' ||
+        !item.id ||
+        typeof item.name !== 'string' ||
+        !item.name ||
+        !isValidSecureStreamUrl(item.streamUrl)
+      ) {
+        continue;
+      }
+      validRemote.push({
+        id: item.id,
+        name: item.name,
+        streamUrl: item.streamUrl.trim(),
+        ...(typeof item.fallbackStreamUrl === 'string' &&
+        isValidSecureStreamUrl(item.fallbackStreamUrl)
+          ? { fallbackStreamUrl: item.fallbackStreamUrl.trim() }
+          : {}),
+        country: typeof item.country === 'string' ? item.country : '',
+        countryCode: typeof item.countryCode === 'string' ? item.countryCode : '',
+        state: typeof item.state === 'string' ? item.state : '',
+        tags: Array.isArray(item.tags)
+          ? item.tags.filter((t): t is string => typeof t === 'string').slice(0, 6)
+          : [],
+        codec: typeof item.codec === 'string' ? item.codec : '',
+        bitrate: typeof item.bitrate === 'number' && Number.isFinite(item.bitrate) ? item.bitrate : 0,
+        clicks: typeof item.clicks === 'number' && Number.isFinite(item.clicks) ? item.clicks : 0,
+        votes: typeof item.votes === 'number' && Number.isFinite(item.votes) ? item.votes : 0,
+        language: typeof item.language === 'string' ? item.language : '',
+        ...(item.isHls === true || isHlsStreamUrl(item.streamUrl) ? { isHls: true } : {}),
+        ...(item.isCustom === true ? { isCustom: true } : {}),
+      });
+    }
+
+    const curated = getCuratedStationsForScope(scope);
+    const merged = deduplicateStations([...curated, ...validRemote]);
+    if (merged.length === 0) return null;
+
+    return {
+      updatedAt: parsed.updatedAt,
+      activeNode: typeof parsed.activeNode === 'string' ? parsed.activeNode : '',
+      hasMore: parsed.hasMore === true,
+      stations: merged,
+      isStale: Date.now() - parsed.updatedAt > CACHE_TTL_MS,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writePersistentCatalog(
+  scope: RegionScope,
+  stations: RadioStation[],
+  activeNode: string,
+  hasMore: boolean
+): void {
+  if (typeof window === 'undefined') return;
+  const key = getPersistentCatalogKey(scope);
+  const compact = stations.slice(0, COUNTRY_CATALOG_LIMIT).map(compactStationForStorage);
+  const payload: PersistentCatalogPayload = {
+    updatedAt: Date.now(),
+    activeNode,
+    hasMore,
+    stations: compact,
+  };
+
+  try {
+    window.localStorage.setItem(key, JSON.stringify(payload));
+  } catch {
+    // Protección contra QuotaExceededError: intentar guardar un subconjunto más compacto
+    try {
+      const reducedPayload: PersistentCatalogPayload = {
+        ...payload,
+        stations: compact.slice(0, 120),
+      };
+      window.localStorage.setItem(key, JSON.stringify(reducedPayload));
+    } catch {
+      // Ignorar si el almacenamiento local está lleno o bloqueado
+    }
+  }
+}
 
 function buildCacheKey(filters: StationSearchFilters): string {
   return [
@@ -63,8 +206,74 @@ export function clearStationsCache(): void {
 export function countCountryWideMatches(scope: RegionScope, query: string): number {
   if (scope === 'GLOBAL' || !query.trim()) return 0;
   const cached = countryCatalogCache.get(`${scope}|0`);
-  if (!cached || cached.expiresAt <= Date.now()) return 0;
-  return rankStationsByQuery(cached.stations, query).length;
+  if (cached && cached.expiresAt > Date.now()) {
+    return rankStationsByQuery(cached.stations, query).length;
+  }
+  const persistent = readPersistentCatalog(scope);
+  if (!persistent) return 0;
+  return rankStationsByQuery(persistent.stations, query).length;
+}
+
+/**
+ * Devuelve instantáneamente una vista filtrada del catálogo en caché (memoria o localStorage)
+ * fusionada con CURATED_STATIONS para render inmediato stale-while-revalidate.
+ */
+export function getCachedStationsSnapshot(
+  filters: StationSearchFilters
+): CachedStationsSnapshot | null {
+  const offset = Math.max(0, filters.offset ?? 0);
+  if (offset !== 0) return null;
+
+  const { scope, query, region, tag } = filters;
+  const trimmedQuery = query.trim();
+  const now = Date.now();
+
+  let baseStations: RadioStation[] | null = null;
+  let activeNode = '';
+  let hasMore = false;
+  let isStale = false;
+
+  if (scope !== 'GLOBAL') {
+    const mem = countryCatalogCache.get(`${scope}|0`);
+    if (mem) {
+      baseStations = mem.stations;
+      activeNode = mem.activeNode;
+      hasMore = mem.hasMore;
+      isStale = mem.expiresAt <= now;
+    }
+  }
+
+  if (!baseStations) {
+    const persistent = readPersistentCatalog(scope);
+    if (!persistent) return null;
+    baseStations = persistent.stations;
+    activeNode = persistent.activeNode;
+    hasMore = persistent.hasMore;
+    isStale = persistent.isStale;
+
+    if (scope !== 'GLOBAL' && !persistent.isStale) {
+      countryCatalogCache.set(`${scope}|0`, {
+        expiresAt: persistent.updatedAt + CACHE_TTL_MS,
+        stations: persistent.stations,
+        activeNode: persistent.activeNode,
+        hasMore: persistent.hasMore,
+      });
+    }
+  }
+
+  const filtered = rankStationsByQuery(
+    baseStations
+      .filter((station) => matchesRegion(station, region, scope))
+      .filter((station) => matchesTag(station, tag)),
+    trimmedQuery
+  );
+
+  return {
+    stations: filtered,
+    activeNode,
+    hasMore,
+    isStale,
+  };
 }
 
 /**
@@ -490,6 +699,9 @@ async function fetchCountryCatalog(
   };
 
   countryCatalogCache.set(catalogKey, entry);
+  if (offset === 0) {
+    writePersistentCatalog(countryCode, stations, node, entry.hasMore);
+  }
   return entry;
 }
 
@@ -667,6 +879,10 @@ export async function searchStations(
     expiresAt: Date.now() + CACHE_TTL_MS,
     result,
   });
+
+  if (scope === 'GLOBAL' && offset === 0 && !trimmedQuery && !region && !tag) {
+    writePersistentCatalog('GLOBAL', combined, activeNode, hasMore);
+  }
 
   return result;
 }

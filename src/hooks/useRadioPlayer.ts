@@ -40,10 +40,17 @@ function readStoredLastStation(): RadioStation | null {
       if (tags.length >= 6) break;
     }
 
+    const fallbackStreamUrl =
+      typeof parsed.fallbackStreamUrl === 'string' &&
+      isValidSecureStreamUrl(parsed.fallbackStreamUrl)
+        ? parsed.fallbackStreamUrl.trim()
+        : undefined;
+
     return {
       id,
       name,
       streamUrl,
+      ...(fallbackStreamUrl ? { fallbackStreamUrl } : {}),
       country: sanitizePlainText(parsed.country, 60),
       countryCode: sanitizePlainText(parsed.countryCode, 4).toUpperCase(),
       state: sanitizePlainText(parsed.state, 60),
@@ -149,6 +156,8 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
   const corsAudioRef = useRef<HTMLAudioElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const activeEngineRef = useRef<'plain' | 'cors'>('plain');
+  const preferredEngineRef = useRef<{ stationId: string; engine: 'plain' | 'cors' } | null>(null);
+  const usedFallbackUrlRef = useRef<boolean>(false);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const outputGainRef = useRef<GainNode | null>(null);
   const corsSourceConnectedRef = useRef<boolean>(false);
@@ -161,8 +170,11 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
   const shouldAutoPlayRef = useRef<boolean>(false);
   const hadPlayedInSessionRef = useRef<boolean>(false);
   const tuneStationRef = useRef<
-    ((station: RadioStation, opts?: { isAutoReconnect?: boolean }) => Promise<void>) | null
-  >(null);
+    (
+      station: RadioStation,
+      opts?: { isAutoReconnect?: boolean; isResume?: boolean; useFallbackUrl?: boolean }
+    ) => Promise<void>
+  | null>(null);
   const currentStationRef = useRef<RadioStation | null>(null);
   const statusRef = useRef<PlaybackStatus>('idle');
   const volumeRef = useRef<number>(volume);
@@ -304,6 +316,22 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
         return;
       }
 
+      // Si la emisora tiene fallbackStreamUrl HTTPS válido y aún no se ha intentado, probarlo una vez
+      if (
+        shouldAutoPlayRef.current &&
+        station &&
+        !usedFallbackUrlRef.current &&
+        station.fallbackStreamUrl &&
+        isValidSecureStreamUrl(station.fallbackStreamUrl)
+      ) {
+        usedFallbackUrlRef.current = true;
+        setStatus('connecting');
+        setVisualizerMode('idle');
+        setErrorMessage(null);
+        void tuneStationRef.current?.(station, { useFallbackUrl: true });
+        return;
+      }
+
       // Reconexión automática (máximo 2 intentos) si el stream ya había sonado o hubo corte de red móvil
       if (
         shouldAutoPlayRef.current &&
@@ -420,6 +448,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
         clearReconnectTimer();
         setStatus('playing');
         setErrorMessage(null);
+        preferredEngineRef.current = { stationId: station.id, engine };
         const hasCorsGraph = engine === 'cors' && Boolean(outputGainRef.current);
         setCanToggleMono(hasCorsGraph);
         if (hasCorsGraph) {
@@ -513,6 +542,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
   const startPlaybackOnEngine = useCallback(
     (
       station: RadioStation,
+      streamUrl: string,
       engine: 'plain' | 'cors',
       attemptId: number,
       allowFallbackToPlain: boolean
@@ -525,6 +555,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       destroyHls();
       clearWatchdog();
       stopAudioElement(other);
+      stopAudioElement(audio);
       activeEngineRef.current = engine;
 
       if (engine === 'cors') {
@@ -546,13 +577,13 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
 
       const fallback =
         engine === 'cors' && allowFallbackToPlain
-          ? () => startPlaybackOnEngine(station, 'plain', attemptId, false)
+          ? () => startPlaybackOnEngine(station, streamUrl, 'plain', attemptId, false)
           : undefined;
 
       attachAudioLifecycle(audio, station, engine, attemptId, fallback);
 
       audio.volume = isMutedRef.current ? 0 : volumeRef.current;
-      audio.src = station.streamUrl;
+      audio.src = streamUrl;
       audio.load();
 
       void audio.play().catch((err) => {
@@ -578,7 +609,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
   );
 
   const startHlsPlayback = useCallback(
-    async (station: RadioStation, attemptId: number) => {
+    async (station: RadioStation, streamUrl: string, attemptId: number) => {
       ensureAudioElements();
       const audio = plainAudioRef.current;
       if (!audio) return;
@@ -617,7 +648,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
 
       hls.on(HlsCtor.Events.MEDIA_ATTACHED, () => {
         if (attemptIdRef.current !== attemptId) return;
-        hls.loadSource(station.streamUrl);
+        hls.loadSource(streamUrl);
       });
 
       hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
@@ -649,8 +680,21 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
   );
 
   const tuneStation = useCallback(
-    async (station: RadioStation, tuneOpts?: { isAutoReconnect?: boolean }) => {
+    async (
+      station: RadioStation,
+      tuneOpts?: { isAutoReconnect?: boolean; isResume?: boolean; useFallbackUrl?: boolean }
+    ) => {
       const isAutoReconnect = tuneOpts?.isAutoReconnect === true;
+      const isResume = tuneOpts?.isResume === true;
+      const useFallbackUrl =
+        tuneOpts?.useFallbackUrl === true &&
+        Boolean(station.fallbackStreamUrl) &&
+        isValidSecureStreamUrl(station.fallbackStreamUrl);
+      const targetStreamUrl =
+        useFallbackUrl && station.fallbackStreamUrl
+          ? station.fallbackStreamUrl.trim()
+          : station.streamUrl;
+
       const attemptId = ++attemptIdRef.current;
       shouldAutoPlayRef.current = true;
       clearConnectionTimer();
@@ -658,15 +702,23 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       clearReconnectTimer();
       destroyHls();
 
-      if (!isAutoReconnect) {
+      if (!isAutoReconnect && !useFallbackUrl) {
         reconnectAttemptsRef.current = 0;
         hadPlayedInSessionRef.current = false;
+        usedFallbackUrlRef.current = false;
       }
 
       const isBackground =
         typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
-      if (!isAutoReconnect && !isBackground && staticEnabledRef.current && !isMutedRef.current) {
+      if (
+        !isAutoReconnect &&
+        !isResume &&
+        !useFallbackUrl &&
+        !isBackground &&
+        staticEnabledRef.current &&
+        !isMutedRef.current
+      ) {
         playTuningStatic(volumeRef.current);
       }
 
@@ -684,30 +736,49 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
         failAttempt(attemptId, 'Stream sin audio o incompatible.');
       }, CONNECTION_TIMEOUT_MS);
 
-      const isHls = station.isHls === true || isHlsStreamUrl(station.streamUrl);
+      const isHls = useFallbackUrl
+        ? isHlsStreamUrl(targetStreamUrl)
+        : station.isHls === true || isHlsStreamUrl(targetStreamUrl);
       if (isHls) {
         ensureAudioElements();
         const supportsNativeHls =
           plainAudioRef.current?.canPlayType('application/vnd.apple.mpegurl') !== '';
         if (!supportsNativeHls) {
-          void startHlsPlayback(station, attemptId);
+          void startHlsPlayback(station, targetStreamUrl, attemptId);
           return;
         }
       }
 
       // En segundo plano (pantalla bloqueada / Bluetooth) usar siempre plainAudioRef sin AudioContext
       if (isBackground) {
-        startPlaybackOnEngine(station, 'plain', attemptId, false);
+        startPlaybackOnEngine(station, targetStreamUrl, 'plain', attemptId, false);
         return;
       }
 
-      const supportsCors = await probeCorsSupport(station.streamUrl);
+      // Al reanudar la misma emisora, respetar el modo conocido (CORS vs. directo) y reconectar en vivo
+      if (
+        isResume &&
+        !useFallbackUrl &&
+        preferredEngineRef.current?.stationId === station.id
+      ) {
+        const knownEngine = preferredEngineRef.current.engine;
+        startPlaybackOnEngine(
+          station,
+          targetStreamUrl,
+          knownEngine,
+          attemptId,
+          knownEngine === 'cors'
+        );
+        return;
+      }
+
+      const supportsCors = await probeCorsSupport(targetStreamUrl);
       if (attemptIdRef.current !== attemptId) return;
 
       if (supportsCors) {
-        startPlaybackOnEngine(station, 'cors', attemptId, true);
+        startPlaybackOnEngine(station, targetStreamUrl, 'cors', attemptId, true);
       } else {
-        startPlaybackOnEngine(station, 'plain', attemptId, false);
+        startPlaybackOnEngine(station, targetStreamUrl, 'plain', attemptId, false);
       }
     },
     [
@@ -735,15 +806,16 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     clearWatchdog();
     clearReconnectTimer();
     destroyHls();
-    plainAudioRef.current?.pause();
-    corsAudioRef.current?.pause();
+    // Detener la descarga de búfer en segundo plano sin perder la emisora seleccionada
+    stopAudioElement(plainAudioRef.current);
+    stopAudioElement(corsAudioRef.current);
     if (currentStationRef.current) {
       setStatus('paused');
     } else {
       setStatus('idle');
     }
     setVisualizerMode('idle');
-  }, [clearConnectionTimer, clearReconnectTimer, clearWatchdog, destroyHls]);
+  }, [clearConnectionTimer, clearReconnectTimer, clearWatchdog, destroyHls, stopAudioElement]);
 
   const togglePlayPause = useCallback(() => {
     const station = currentStationRef.current;
@@ -754,7 +826,8 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
       return;
     }
 
-    void tuneStation(station);
+    // Siempre reconectar en vivo al reanudar tras una pausa
+    void tuneStation(station, { isResume: true });
   }, [pause, tuneStation]);
 
   const retry = useCallback(() => {
@@ -884,7 +957,7 @@ export function useRadioPlayer(options: UseRadioPlayerOptions = {}) {
     };
 
     safeSet('play', () => {
-      if (currentStationRef.current) void tuneStation(currentStationRef.current);
+      if (currentStationRef.current) void tuneStation(currentStationRef.current, { isResume: true });
     });
     safeSet('pause', () => pause());
     safeSet('stop', () => stop());

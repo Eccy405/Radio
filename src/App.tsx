@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FavoritesSidebar } from './components/FavoritesSidebar';
 import { PlayerConsole } from './components/PlayerConsole';
+import { QuickDial } from './components/QuickDial';
 import { StationCard } from './components/StationCard';
 import { useDebounce } from './hooks/useDebounce';
 import { useLocalStorage } from './hooks/useLocalStorage';
@@ -23,13 +24,16 @@ import {
   clearStationsCache,
   countCountryWideMatches,
   COUNTRY_REGIONS,
+  getCachedStationsSnapshot,
   getPageSizeForScope,
   searchStations,
 } from './services/radioBrowser';
-import type { GenreOption, RadioStation, RegionScope } from './types/radio';
+import type { GenreOption, QuickDialSlots, RadioStation, RegionScope } from './types/radio';
+import { EMPTY_QUICK_DIAL, normalizeQuickDialSlots } from './utils/favoritesSchema';
 
 const FAVORITES_KEY = 'black-dragon-fm:favorites';
 const RECENT_KEY = 'black-dragon-fm:recent';
+const QUICK_DIAL_KEY = 'black-dragon-fm:quick-dial';
 const MAX_RECENT = 20;
 
 const COUNTRY_OPTIONS: readonly { code: RegionScope; label: string; short: string }[] = [
@@ -57,15 +61,22 @@ const GENRE_TAGS: readonly GenreOption[] = [
 ];
 
 export function App() {
+  const [initialSnapshot] = useState(() =>
+    getCachedStationsSnapshot({ scope: 'CO', query: '', region: '', tag: '', offset: 0 })
+  );
   const [scope, setScope] = useState<RegionScope>('CO');
   const [searchInput, setSearchInput] = useState('');
   const [region, setRegion] = useState('');
   const [tag, setTag] = useState('');
-  const [stations, setStations] = useState<RadioStation[]>([]);
-  const [activeNode, setActiveNode] = useState<string>('');
+  const [stations, setStations] = useState<RadioStation[]>(() => initialSnapshot?.stations ?? []);
+  const [activeNode, setActiveNode] = useState<string>(() =>
+    initialSnapshot?.activeNode
+      ? initialSnapshot.activeNode.replace('https://', '').replace('/json', '')
+      : ''
+  );
   const [offset, setOffset] = useState<number>(0);
-  const [hasMore, setHasMore] = useState<boolean>(false);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [hasMore, setHasMore] = useState<boolean>(() => initialSnapshot?.hasMore ?? false);
+  const [isLoading, setIsLoading] = useState<boolean>(() => !initialSnapshot);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState<number>(0);
@@ -78,6 +89,11 @@ export function App() {
 
   const [favorites, setFavorites] = useLocalStorage<RadioStation[]>(FAVORITES_KEY, []);
   const [recent, setRecent] = useLocalStorage<RadioStation[]>(RECENT_KEY, []);
+  const [rawQuickDial, setQuickDial] = useLocalStorage<QuickDialSlots>(
+    QUICK_DIAL_KEY,
+    EMPTY_QUICK_DIAL
+  );
+  const quickDial = useMemo(() => normalizeQuickDialSlots(rawQuickDial), [rawQuickDial]);
 
   const debouncedQuery = useDebounce(searchInput, 320);
 
@@ -156,34 +172,58 @@ export function App() {
 
   useEffect(() => {
     const controller = new AbortController();
-    setIsLoading(true);
+    const effectiveRegion = scope === 'GLOBAL' ? '' : region;
+    const filters = {
+      scope,
+      query: debouncedQuery,
+      region: effectiveRegion,
+      tag,
+      offset: 0,
+    };
+
+    const snapshot = getCachedStationsSnapshot(filters);
+    const hasInstantCache = Boolean(snapshot);
+
     setFetchError(null);
     setOffset(0);
 
-    searchStations(
-      {
-        scope,
-        query: debouncedQuery,
-        region: scope === 'GLOBAL' ? '' : region,
-        tag,
-        offset: 0,
-      },
-      controller.signal
-    )
+    if (snapshot) {
+      setStations(snapshot.stations);
+      if (snapshot.activeNode) {
+        setActiveNode(snapshot.activeNode.replace('https://', '').replace('/json', ''));
+      }
+      setHasMore(snapshot.hasMore);
+      setIsLoading(false);
+
+      // Si el caché está vigente (< 5 min) y no hay filtros activos que requieran complemento remoto, evitar fetch extra
+      const isPlainBrowse = !debouncedQuery.trim() && !effectiveRegion && !tag;
+      if (!snapshot.isStale && isPlainBrowse) {
+        return () => controller.abort();
+      }
+    } else {
+      setIsLoading(true);
+    }
+
+    searchStations(filters, controller.signal)
       .then((result) => {
         setStations(result.stations);
-        setActiveNode(result.activeNode.replace('https://', '').replace('/json', ''));
+        if (result.activeNode) {
+          setActiveNode(result.activeNode.replace('https://', '').replace('/json', ''));
+        }
         setHasMore(result.hasMore);
         setIsLoading(false);
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === 'AbortError') return;
-        setFetchError(
-          err instanceof Error
-            ? err.message
-            : 'No se pudieron consultar los servidores de Radio Browser.'
-        );
-        setHasMore(false);
+        // Si ya mostramos caché válido en pantalla, no reemplazar la lista con error en revalidación de fondo
+        if (!hasInstantCache) {
+          setFetchError(
+            err instanceof Error
+              ? err.message
+              : 'No se pudieron consultar los servidores de Radio Browser.'
+          );
+          setHasMore(false);
+        }
         setIsLoading(false);
       });
 
@@ -259,12 +299,25 @@ export function App() {
       } else if (event.key.toLowerCase() === 'm' && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
         player.toggleMute();
+      } else if (
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        event.key >= '1' &&
+        event.key <= '5'
+      ) {
+        const slotIndex = Number(event.key) - 1;
+        const preset = quickDial[slotIndex];
+        if (preset) {
+          event.preventDefault();
+          void player.tuneStation(preset);
+        }
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleStepStation, navPool, player]);
+  }, [handleStepStation, navPool, player, quickDial]);
 
   const handleToggleFavorite = useCallback(
     (station: RadioStation) => {
@@ -284,8 +337,32 @@ export function App() {
     [setFavorites]
   );
 
+  const handleSaveQuickDialSlot = useCallback(
+    (index: number, station: RadioStation) => {
+      if (index < 0 || index >= 5) return;
+      setQuickDial((prev) => {
+        const next = [...normalizeQuickDialSlots(prev)] as QuickDialSlots;
+        next[index] = station;
+        return next;
+      });
+    },
+    [setQuickDial]
+  );
+
+  const handleClearQuickDialSlot = useCallback(
+    (index: number) => {
+      if (index < 0 || index >= 5) return;
+      setQuickDial((prev) => {
+        const next = [...normalizeQuickDialSlots(prev)] as QuickDialSlots;
+        next[index] = null;
+        return next;
+      });
+    },
+    [setQuickDial]
+  );
+
   const handleImportFavorites = useCallback(
-    (imported: RadioStation[]) => {
+    (imported: RadioStation[], importedQuickDial?: QuickDialSlots) => {
       setFavorites((prev) => {
         const existingIds = new Set(prev.map((s) => s.id));
         const merged = [...prev];
@@ -297,8 +374,21 @@ export function App() {
         }
         return merged;
       });
+
+      if (importedQuickDial) {
+        setQuickDial((prev) => {
+          const current = normalizeQuickDialSlots(prev);
+          const next = [...current] as QuickDialSlots;
+          for (let i = 0; i < 5; i++) {
+            if (importedQuickDial[i]) {
+              next[i] = importedQuickDial[i];
+            }
+          }
+          return next;
+        });
+      }
     },
-    [setFavorites]
+    [setFavorites, setQuickDial]
   );
 
   const handleScopeChange = (nextScope: RegionScope) => {
@@ -594,6 +684,15 @@ export function App() {
             </div>
           </div>
 
+          <QuickDial
+            slots={quickDial}
+            currentStation={player.currentStation}
+            status={player.status}
+            onSelectStation={handleSelectStation}
+            onSaveSlot={handleSaveQuickDialSlot}
+            onClearSlot={handleClearQuickDialSlot}
+          />
+
           <div className="mt-4 mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
             <div className="flex items-center gap-2">
               <span>
@@ -618,7 +717,7 @@ export function App() {
 
             <div className="hidden items-center gap-3 font-mono text-[10px] text-zinc-500 sm:flex">
               {activeNode && <span>Nodo: {activeNode}</span>}
-              <span>Atajos: Espacio · ←/→ · M</span>
+              <span>Atajos: 1–5 · Espacio · ←/→ · M</span>
             </div>
           </div>
 
@@ -747,6 +846,7 @@ export function App() {
         >
           <FavoritesSidebar
             favorites={favorites}
+            quickDial={quickDial}
             recent={recent}
             currentStationId={player.currentStation?.id ?? null}
             status={player.status}

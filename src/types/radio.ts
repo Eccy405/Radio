@@ -21,6 +21,7 @@ export interface RadioStation {
   id: string;
   name: string;
   streamUrl: string;
+  fallbackStreamUrl?: string;
   country: string;
   countryCode: string;
   state: string;
@@ -33,6 +34,14 @@ export interface RadioStation {
   isHls?: boolean;
   isCustom?: boolean;
 }
+
+export type QuickDialSlots = [
+  RadioStation | null,
+  RadioStation | null,
+  RadioStation | null,
+  RadioStation | null,
+  RadioStation | null,
+];
 
 export type RegionScope = 'GLOBAL' | 'CO' | 'ES' | 'MX' | 'AR' | 'US' | 'JP';
 
@@ -68,4 +77,5 @@ export interface FavoritesBackupPayload {
   version: 1;
   exportedAt: string;
   favorites: RadioStation[];
+  quickDial?: (RadioStation | null)[];
 }

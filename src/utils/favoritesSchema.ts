@@ -3,10 +3,17 @@ import {
   isValidSecureStreamUrl,
   sanitizePlainText,
 } from '../services/radioBrowser';
-import type { FavoritesBackupPayload, RadioStation } from '../types/radio';
+import type { FavoritesBackupPayload, QuickDialSlots, RadioStation } from '../types/radio';
+
+export const EMPTY_QUICK_DIAL: QuickDialSlots = [null, null, null, null, null];
 
 export type ImportResult =
-  | { valid: true; stations: RadioStation[]; skippedCount: number }
+  | {
+      valid: true;
+      stations: RadioStation[];
+      quickDial?: QuickDialSlots;
+      skippedCount: number;
+    }
   | { valid: false; error: string };
 
 function validateStationRecord(record: unknown): RadioStation | null {
@@ -27,10 +34,16 @@ function validateStationRecord(record: unknown): RadioStation | null {
     if (tags.length >= 6) break;
   }
 
+  const fallbackStreamUrl =
+    typeof obj.fallbackStreamUrl === 'string' && isValidSecureStreamUrl(obj.fallbackStreamUrl)
+      ? obj.fallbackStreamUrl.trim()
+      : undefined;
+
   return {
     id,
     name,
     streamUrl,
+    ...(fallbackStreamUrl ? { fallbackStreamUrl } : {}),
     country: sanitizePlainText(obj.country, 64),
     countryCode: sanitizePlainText(obj.countryCode, 4).toUpperCase(),
     state: sanitizePlainText(obj.state, 64),
@@ -101,6 +114,22 @@ export function createCustomStation(input: {
   return { valid: true, station: candidate };
 }
 
+export function normalizeQuickDialSlots(raw: unknown): QuickDialSlots {
+  const result: QuickDialSlots = [null, null, null, null, null];
+  if (!Array.isArray(raw)) return result;
+
+  for (let i = 0; i < 5; i++) {
+    const item = raw[i];
+    if (item === null || item === undefined) {
+      result[i] = null;
+      continue;
+    }
+    result[i] = validateStationRecord(item);
+  }
+
+  return result;
+}
+
 export function parseAndValidateFavoritesJson(rawText: string): ImportResult {
   if (!rawText.trim()) {
     return { valid: false, error: 'El archivo JSON está vacío.' };
@@ -114,6 +143,7 @@ export function parseAndValidateFavoritesJson(rawText: string): ImportResult {
   }
 
   let rawList: unknown[] | null = null;
+  let rawQuickDial: unknown[] | null = null;
   if (Array.isArray(parsed)) {
     rawList = parsed;
   } else if (parsed && typeof parsed === 'object') {
@@ -131,9 +161,12 @@ export function parseAndValidateFavoritesJson(rawText: string): ImportResult {
     if (Array.isArray(payload.favorites)) {
       rawList = payload.favorites;
     }
+    if (Array.isArray(payload.quickDial)) {
+      rawQuickDial = payload.quickDial;
+    }
   }
 
-  if (!rawList) {
+  if (!rawList && !rawQuickDial) {
     return { valid: false, error: 'Estructura inválida: falta el arreglo "favorites".' };
   }
 
@@ -141,7 +174,7 @@ export function parseAndValidateFavoritesJson(rawText: string): ImportResult {
   const stations: RadioStation[] = [];
   let skippedCount = 0;
 
-  for (const item of rawList) {
+  for (const item of rawList ?? []) {
     const validStation = validateStationRecord(item);
     if (!validStation || seenIds.has(validStation.id)) {
       skippedCount++;
@@ -151,22 +184,30 @@ export function parseAndValidateFavoritesJson(rawText: string): ImportResult {
     stations.push(validStation);
   }
 
-  if (stations.length === 0) {
+  const quickDial = rawQuickDial ? normalizeQuickDialSlots(rawQuickDial) : undefined;
+  const hasQuickDial = Boolean(quickDial && quickDial.some((slot) => slot !== null));
+
+  if (stations.length === 0 && !hasQuickDial) {
     return {
       valid: false,
       error: 'No se encontraron emisoras HTTPS válidas en el archivo importado.',
     };
   }
 
-  return { valid: true, stations, skippedCount };
+  return { valid: true, stations, ...(hasQuickDial ? { quickDial } : {}), skippedCount };
 }
 
-export function exportFavoritesToJson(favorites: RadioStation[]): void {
+export function exportFavoritesToJson(
+  favorites: RadioStation[],
+  quickDial?: QuickDialSlots
+): void {
+  const hasQuickDial = Boolean(quickDial && quickDial.some((slot) => slot !== null));
   const payload: FavoritesBackupPayload = {
     app: 'black-dragon-fm',
     version: 1,
     exportedAt: new Date().toISOString(),
     favorites,
+    ...(hasQuickDial && quickDial ? { quickDial } : {}),
   };
 
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });

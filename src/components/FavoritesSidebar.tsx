@@ -1,6 +1,6 @@
 import { Clock, Download, Heart, Plus, Trash2, Upload, X } from 'lucide-react';
 import { useRef, useState } from 'react';
-import type { PlaybackStatus, RadioStation } from '../types/radio';
+import type { PlaybackStatus, QuickDialSlots, RadioStation } from '../types/radio';
 import {
   createCustomStation,
   exportFavoritesToJson,
@@ -10,6 +10,7 @@ import { StationBadge } from './StationBadge';
 
 interface FavoritesSidebarProps {
   favorites: RadioStation[];
+  quickDial: QuickDialSlots;
   recent: RadioStation[];
   currentStationId: string | null;
   status: PlaybackStatus;
@@ -18,12 +19,13 @@ interface FavoritesSidebarProps {
   onSelectStation: (station: RadioStation) => void;
   onRemoveFavorite: (station: RadioStation) => void;
   onAddCustomStation: (station: RadioStation) => void;
-  onImportFavorites: (imported: RadioStation[]) => void;
+  onImportFavorites: (imported: RadioStation[], importedQuickDial?: QuickDialSlots) => void;
   onClearRecent: () => void;
 }
 
 export function FavoritesSidebar({
   favorites,
+  quickDial,
   recent,
   currentStationId,
   status,
@@ -84,12 +86,17 @@ export function FavoritesSidebar({
         return;
       }
 
-      onImportFavorites(result.stations);
+      onImportFavorites(result.stations, result.quickDial);
+      const quickDialCount = result.quickDial
+        ? result.quickDial.filter((slot) => slot !== null).length
+        : 0;
+      const quickDialMsg =
+        quickDialCount > 0 ? ` y ${quickDialCount} memorias del Dial rápido` : '';
       const skippedMsg =
         result.skippedCount > 0 ? ` (${result.skippedCount} omitidas por seguridad/duplicado)` : '';
       setFeedback({
         type: 'ok',
-        text: `Importadas ${result.stations.length} emisoras válidas${skippedMsg}.`,
+        text: `Importadas ${result.stations.length} emisoras válidas${quickDialMsg}${skippedMsg}.`,
       });
     } catch {
       setFeedback({ type: 'error', text: 'No se pudo leer el archivo seleccionado.' });
@@ -135,8 +142,8 @@ export function FavoritesSidebar({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => exportFavoritesToJson(favorites)}
-              disabled={favorites.length === 0}
+              onClick={() => exportFavoritesToJson(favorites, quickDial)}
+              disabled={favorites.length === 0 && !quickDial.some(Boolean)}
               className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/[0.04] px-2.5 py-2 text-xs font-medium text-zinc-300 ring-1 ring-white/[0.07] transition hover:bg-white/[0.08] hover:text-white disabled:opacity-40"
             >
               <Download className="h-3.5 w-3.5 text-cyan-400" />
